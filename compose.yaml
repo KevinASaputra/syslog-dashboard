@@ -1,0 +1,108 @@
+name: syslog-platform
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: syslog-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-syslog}
+      POSTGRES_USER: ${POSTGRES_USER:-syslog}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syslog_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - syslog_network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          pg_isready
+          -U ${POSTGRES_USER:-syslog}
+          -d ${POSTGRES_DB:-syslog}
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    container_name: syslog-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - syslog_network
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  collector:
+    container_name: syslog-collector
+    build:
+      context: .
+      dockerfile: apps/collector/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SYSLOG_HOST: 0.0.0.0
+      SYSLOG_UDP_PORT: 5514
+      SYSLOG_MAX_MESSAGE_BYTES: 65535
+      DATABASE_URL: >-
+        postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${SYSLOG_UDP_PORT:-5514}:5514/udp"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - syslog_network
+
+  web:
+    container_name: syslog-web
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: >-
+        postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - syslog_network
+
+networks:
+  syslog_network:
+    name: syslog-network
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: syslog-postgres-data
+  redis_data:
+    name: syslog-redis-data

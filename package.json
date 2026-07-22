@@ -1,0 +1,55 @@
+{
+  "name": "syslog-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "bun@1.3.12",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "scripts/*",
+    "infrastructure/*"
+  ],
+  "scripts": {
+    "dev": "concurrently --names web,collector \"bun run dev:web\" \"bun run dev:collector\"",
+    "dev:web": "bun --cwd apps/web run dev",
+    "dev:collector": "bun --cwd apps/collector run dev",
+
+    "build": "bun run build:web && bun run build:collector",
+    "build:web": "bun --cwd apps/web run build",
+    "build:collector": "bun --cwd apps/collector run build",
+
+    "typecheck": "bun run typecheck:web && bun run typecheck:collector",
+    "typecheck:web": "bun --cwd apps/web run typecheck",
+    "typecheck:collector": "bun --cwd apps/collector run typecheck",
+
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "ci": "biome ci . && bun run typecheck && bun run build",
+
+    "docker:config": "docker compose --env-file .env.dev config",
+    "docker:build": "docker compose --env-file .env.dev build",
+    "docker:up": "docker compose --env-file .env.dev up -d",
+    "docker:up:build": "docker compose --env-file .env.dev up -d --build",
+    "docker:down": "docker compose --env-file .env.dev down",
+    "docker:down:volumes": "docker compose --env-file .env.dev down --volumes",
+    "docker:logs": "docker compose --env-file .env.dev logs -f",
+    "docker:logs:web": "docker compose --env-file .env.dev logs -f web",
+    "docker:logs:collector": "docker compose --env-file .env.dev logs -f collector",
+    "docker:status": "docker compose --env-file .env.dev ps",
+
+    "db:generate": "bun --env-file=.env.dev run --filter @syslog/database db:generate",
+    "db:migrate": "bun --env-file=.env.dev run --filter @syslog/database db:migrate",
+    "db:push": "bun --env-file=.env.dev run --filter @syslog/database db:push",
+    "db:studio": "bun --env-file=.env.dev run --filter @syslog/database db:studio",
+    "db:env": "bun --env-file=.env.dev run --filter @syslog/database db:env",
+    "db:check": "bun --env-file=.env.dev run --filter @syslog/database db:check",
+    "db:typecheck": "bun run --filter @syslog/database typecheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.3",
+    "concurrently": "^9.2.1",
+    "typescript": "5.9.3"
+  }
+}
