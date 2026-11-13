@@ -1,0 +1,10 @@
+{
+  "name": "@syslog/snmp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./src/client.ts" },
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": { "net-snmp": "3.26.0" },
+  "devDependencies": { "@types/net-snmp": "3.23.0", "@types/node": "^24.0.0", "typescript": "5.9.3" }
+}

@@ -1,5 +1,7 @@
 import dgram from "node:dgram";
 import process from "node:process";
+import { closeIngestion, ingestSyslog } from "./syslog/ingest.js";
+import { parseSyslog } from "./syslog/parser.js";
 
 const DEFAULT_HOST = "0.0.0.0";
 const DEFAULT_PORT = 5514;
@@ -57,14 +59,16 @@ server.on("message", (buffer, remoteInfo) => {
   }
 
   const rawMessage = buffer.toString("utf8").replaceAll("\0", "").trim();
+  const receivedAt = new Date();
 
-  console.info("[collector] Syslog received", {
-    receivedAt: new Date().toISOString(),
-    sourceIp: remoteInfo.address,
-    sourcePort: remoteInfo.port,
-    transport: "udp",
-    rawMessage,
-  });
+  void ingestSyslog(parseSyslog(rawMessage, receivedAt), remoteInfo.address, remoteInfo.port).catch(
+    (error: unknown) => {
+      console.error(
+        "[collector] Syslog persistence failed",
+        error instanceof Error ? error.message : "unknown error",
+      );
+    },
+  );
 });
 
 function shutdown(signal: NodeJS.Signals): void {

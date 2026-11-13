@@ -27,29 +27,6 @@ services:
       retries: 10
       start_period: 10s
 
-  redis:
-    image: redis:8-alpine
-    container_name: syslog-redis
-    restart: unless-stopped
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    volumes:
-      - redis_data:/data
-    networks:
-      - syslog_network
-    healthcheck:
-      test:
-        - CMD
-        - redis-cli
-        - ping
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 5s
 
   collector:
     container_name: syslog-collector
@@ -64,13 +41,29 @@ services:
       SYSLOG_MAX_MESSAGE_BYTES: 65535
       DATABASE_URL: >-
         postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
-      REDIS_URL: redis://redis:6379
     ports:
       - "${SYSLOG_UDP_PORT:-5514}:5514/udp"
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+    networks:
+      - syslog_network
+
+  poller:
+    container_name: syslog-poller
+    build:
+      context: .
+      dockerfile: apps/poller/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+      SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
+      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-60000}
+      POLL_CONCURRENCY: ${POLL_CONCURRENCY:-5}
+      SNMP_TIMEOUT_MS: ${SNMP_TIMEOUT_MS:-3000}
+    depends_on:
+      postgres:
         condition: service_healthy
     networks:
       - syslog_network
@@ -85,13 +78,10 @@ services:
       NODE_ENV: production
       DATABASE_URL: >-
         postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
-      REDIS_URL: redis://redis:6379
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     networks:
       - syslog_network
@@ -104,5 +94,3 @@ networks:
 volumes:
   postgres_data:
     name: syslog-postgres-data
-  redis_data:
-    name: syslog-redis-data

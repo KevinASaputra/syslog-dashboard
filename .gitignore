@@ -7,6 +7,7 @@ coverage
 .env
 .env.local
 .env.*.local
+.env.dev
 
 *.log
 
@@ -16,3 +17,7 @@ Thumbs.db
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
+.env.dev
+apps/collector/.env
+apps/collector/.env.dev
+docs

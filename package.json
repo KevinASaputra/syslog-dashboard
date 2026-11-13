@@ -10,18 +10,18 @@
     "infrastructure/*"
   ],
   "scripts": {
-    "dev": "concurrently --names web,collector \"bun run dev:web\" \"bun run dev:collector\"",
-    "dev:web": "bun --cwd apps/web run dev",
-    "dev:collector": "bun --cwd apps/collector run dev",
-
-    "build": "bun run build:web && bun run build:collector",
-    "build:web": "bun --cwd apps/web run build",
-    "build:collector": "bun --cwd apps/collector run build",
-
-    "typecheck": "bun run typecheck:web && bun run typecheck:collector",
-    "typecheck:web": "bun --cwd apps/web run typecheck",
-    "typecheck:collector": "bun --cwd apps/collector run typecheck",
-
+    "dev": "concurrently --names web,collector,poller \"bun run dev:web\" \"bun run dev:collector\" \"bun run dev:poller\" --env-file=.env.dev run --filter web dev",
+    "dev:web": "bun --env-file=.env.dev run --filter web dev",
+    "dev:collector": "bun run --filter @syslog/collector dev",
+    "dev:poller": "bun run --filter @syslog/poller dev",
+    "build": "bun run build:web && bun run build:collector && bun run build:poller",
+    "build:web": "bun run --filter web build",
+    "build:collector": "bun run --filter @syslog/collector build",
+    "build:poller": "bun run --filter @syslog/poller build",
+    "typecheck": "bun run typecheck:web && bun run typecheck:collector && bun run typecheck:poller",
+    "typecheck:web": "bunx tsc --noEmit -p apps/web/tsconfig.json",
+    "typecheck:collector": "bun run --filter @syslog/collector typecheck",
+    "typecheck:poller": "bun run --filter @syslog/poller typecheck",
     "check": "biome check .",
     "check:fix": "biome check --write .",
     "lint": "biome lint .",
@@ -45,11 +45,14 @@
     "db:studio": "bun --env-file=.env.dev run --filter @syslog/database db:studio",
     "db:env": "bun --env-file=.env.dev run --filter @syslog/database db:env",
     "db:check": "bun --env-file=.env.dev run --filter @syslog/database db:check",
-    "db:typecheck": "bun run --filter @syslog/database typecheck"
+    "db:typecheck": "bun run --filter @syslog/database typecheck",
+    "admin:create": "bun --env-file=.env.dev apps/web/scripts/create-admin.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
     "concurrently": "^9.2.1",
-    "typescript": "5.9.3"
-  }
+    "typescript": "5.9.3",
+    "@types/node": "^26.1.1"
+  },
+  "dependencies": {}
 }
