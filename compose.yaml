@@ -76,8 +76,11 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      DATABASE_URL: >-
-        postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+      POSTGRES_DB: ${POSTGRES_DB:-syslog}
+      POSTGRES_USER: ${POSTGRES_USER:-syslog}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syslog_dev_password}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:

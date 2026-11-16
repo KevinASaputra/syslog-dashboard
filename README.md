@@ -90,8 +90,20 @@ Redis	        localhost:6379
 ```
 
 #### Full Docker environment
+Set `SNMP_CREDENTIAL_KEY` in `.env.dev` to a valid secret before starting Docker services.
 ```js
 bun run docker:up:build
+```
+
+#### Docker development with hot reload
+Set `SNMP_CREDENTIAL_KEY` in `.env.dev` before starting. Compose Watch syncs source changes; collector and poller restart, while Next.js refreshes web changes. Dependency or environment changes require rebuilding or recreating containers.
+```sh
+bun run docker:dev:up
+```
+
+Stop the development stack without deleting PostgreSQL data:
+```sh
+bun run docker:dev:down
 ```
 
 #### View container status:

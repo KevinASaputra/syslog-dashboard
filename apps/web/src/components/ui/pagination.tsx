@@ -22,14 +22,20 @@ export function Pagination({
       </span>
       <div className="flex gap-2">
         {page > 1 ? (
-          <Link className="rounded-full px-4 py-2 text-[#52574d] transition hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]" href={href(page - 1)}>
+          <Link
+            className="rounded-full px-4 py-2 text-[#52574d] transition hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]"
+            href={href(page - 1)}
+          >
             Previous
           </Link>
         ) : (
           <span className="rounded-full px-4 py-2 text-[#a5a69d]">Previous</span>
         )}
         {page < pageCount ? (
-          <Link className="rounded-full px-4 py-2 text-[#52574d] transition hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]" href={href(page + 1)}>
+          <Link
+            className="rounded-full px-4 py-2 text-[#52574d] transition hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]"
+            href={href(page + 1)}
+          >
             Next
           </Link>
         ) : (

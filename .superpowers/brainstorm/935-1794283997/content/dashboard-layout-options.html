@@ -1,0 +1,47 @@
+<h2>Which dashboard layout feels clearest?</h2>
+<p class="subtitle">Choose how device health, alerts, and setup actions should share the screen.</p>
+
+<div class="cards">
+  <div class="card" data-choice="fleet-first" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup">
+        <div class="mockup-header">SYSLOG SHADOW · OVERVIEW</div>
+        <div class="mockup-body" style="background:#08101e;color:#e5edf9;padding:14px;font:11px Arial">
+          <div style="display:flex;gap:12px">
+            <div style="width:23%;border:1px solid #27364b;border-radius:8px;padding:12px;color:#91a4bd">◈ SHADOW<br><br>Overview<br><br>Devices<br><br>Events</div>
+            <div style="flex:1">
+              <div style="font-size:18px;font-weight:bold">Network overview</div><div style="color:#94a3b8;margin:5px 0 14px">Fleet health · Last poll 12 seconds ago</div>
+              <div style="display:flex;gap:8px"><div style="flex:1;border:1px solid #27364b;padding:11px;border-radius:8px">DEVICES<br><b style="font-size:22px">24</b></div><div style="flex:1;border:1px solid #27364b;padding:11px;border-radius:8px">ONLINE<br><b style="font-size:22px;color:#34d399">21</b></div><div style="flex:1;border:1px solid #27364b;padding:11px;border-radius:8px">OFFLINE<br><b style="font-size:22px;color:#fb7185">2</b></div><div style="flex:1;border:1px solid #27364b;padding:11px;border-radius:8px">ALERTS<br><b style="font-size:22px;color:#fbbf24">7</b></div></div>
+              <div style="margin-top:11px;border:1px solid #27364b;border-radius:8px;padding:11px"><b>Devices needing attention</b><div style="margin-top:10px;color:#c5d0e0">● Core router · 10.0.0.1 <span style="float:right;color:#fb7185">Offline</span></div><hr style="border-color:#27364b"><div style="margin-top:8px;color:#c5d0e0">● Access switch · 10.0.0.8 <span style="float:right;color:#fbbf24">2 alerts</span></div></div>
+              <div style="margin-top:10px;border:1px solid #27364b;border-radius:8px;padding:11px"><b>Latest events</b><div style="margin-top:8px;color:#94a3b8">14:32 · Interface down · Core router<br>14:28 · Authentication failure · Edge FW</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body"><h3>A · Fleet at a glance</h3><p>Health totals first, then devices needing attention and latest events. Best for quick operations checks.</p></div>
+  </div>
+  <div class="card" data-choice="operations-first" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup">
+        <div class="mockup-header">SYSLOG SHADOW · OPERATIONS</div>
+        <div class="mockup-body" style="background:#08101e;color:#e5edf9;padding:14px;font:11px Arial">
+          <div style="display:flex;gap:12px">
+            <div style="width:23%;border:1px solid #27364b;border-radius:8px;padding:12px;color:#91a4bd">◈ SHADOW<br><br>Overview<br><br>Devices<br><br>Events</div>
+            <div style="flex:1">
+              <div style="display:flex;justify-content:space-between"><div><div style="font-size:18px;font-weight:bold">Operations center</div><div style="color:#94a3b8;margin-top:5px">Live network activity and device health</div></div><button class="mock-button">+ Add device</button></div>
+              <div style="display:flex;gap:8px;margin-top:14px"><div style="flex:1;border:1px solid #27364b;padding:10px;border-radius:8px">● HEALTHY<br><b style="font-size:19px;color:#34d399">21</b></div><div style="flex:1;border:1px solid #27364b;padding:10px;border-radius:8px">● ATTENTION<br><b style="font-size:19px;color:#fbbf24">3</b></div><div style="flex:1;border:1px solid #27364b;padding:10px;border-radius:8px">EVENTS · 1H<br><b style="font-size:19px">18</b></div></div>
+              <div style="display:flex;gap:10px;margin-top:10px">
+                <div style="flex:1.2;border:1px solid #27364b;border-radius:8px;padding:11px"><b>Active alerts</b><div style="border-left:2px solid #fb7185;padding:6px 8px;margin-top:10px">Critical · Router unreachable<br><span style="color:#94a3b8">10.0.0.1 · 4 min ago</span></div><div style="border-left:2px solid #fbbf24;padding:6px 8px;margin-top:5px">Warning · Interface errors<br><span style="color:#94a3b8">Switch-02 · 8 min ago</span></div></div>
+                <div style="flex:1;border:1px solid #27364b;border-radius:8px;padding:11px"><b>Quick setup</b><div style="color:#94a3b8;margin:8px 0">Connect first device via SNMPv3</div><button class="mock-button">Register device</button><div style="color:#94a3b8;margin-top:10px">Poller reachable · UDP 161</div></div>
+              </div>
+              <div style="margin-top:10px;border:1px solid #27364b;border-radius:8px;padding:11px"><b>Recent activity</b><div style="margin-top:8px;color:#94a3b8">14:32 · Interface down · Core router<br>14:28 · Authentication failure · Edge FW<br>14:22 · Device recovered · Switch-02</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body"><h3>B · Alerts and actions</h3><p>Active alerts and quick device setup get priority. Best for operators who need to respond or onboard devices.</p></div>
+  </div>
+</div>
+<p class="subtitle">Click a layout to select it, then tell me what you would change.</p>

@@ -6,9 +6,13 @@ let running = false;
 async function tick(): Promise<void> {
   if (running) return;
   running = true;
-  try { await runPollCycle(); }
-  catch (error) { console.error("[poller] Cycle failed", error instanceof Error ? error.message : "unknown"); }
-  finally { running = false; }
+  try {
+    await runPollCycle();
+  } catch (error) {
+    console.error("[poller] Cycle failed", error instanceof Error ? error.message : "unknown");
+  } finally {
+    running = false;
+  }
 }
 
 const timer = setInterval(() => void tick(), interval);
@@ -24,3 +28,4 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
+
