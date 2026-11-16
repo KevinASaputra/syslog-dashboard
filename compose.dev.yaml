@@ -1,0 +1,88 @@
+services:
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    image: syslog-platform-dev
+    container_name: syslog-collector-dev
+    command: bun run --filter @syslog/collector dev
+    env_file:
+      - .env.dev
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./apps/collector/src
+          target: /app/apps/collector/src
+        - action: sync+restart
+          path: ./packages/core/src
+          target: /app/packages/core/src
+        - action: sync+restart
+          path: ./packages/database/src
+          target: /app/packages/database/src
+        - action: sync+restart
+          path: ./packages/snmp/src
+          target: /app/packages/snmp/src
+
+  poller:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    image: syslog-platform-dev
+    container_name: syslog-poller-dev
+    command: bun run --filter @syslog/poller dev
+    env_file:
+      - .env.dev
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+      SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
+      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-60000}
+      POLL_CONCURRENCY: ${POLL_CONCURRENCY:-5}
+      SNMP_TIMEOUT_MS: ${SNMP_TIMEOUT_MS:-3000}
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./apps/poller/src
+          target: /app/apps/poller/src
+        - action: sync+restart
+          path: ./packages/core/src
+          target: /app/packages/core/src
+        - action: sync+restart
+          path: ./packages/database/src
+          target: /app/packages/database/src
+        - action: sync+restart
+          path: ./packages/snmp/src
+          target: /app/packages/snmp/src
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    image: syslog-platform-dev
+    container_name: syslog-web-dev
+    command: bun run --filter web dev --hostname 0.0.0.0
+    environment:
+      NODE_ENV: development
+      HOSTNAME: 0.0.0.0
+    volumes:
+      - dev_web_next:/app/apps/web/.next
+    develop:
+      watch:
+        - action: sync
+          path: ./apps/web/src
+          target: /app/apps/web/src
+        - action: sync
+          path: ./packages/core/src
+          target: /app/packages/core/src
+        - action: sync
+          path: ./packages/database/src
+          target: /app/packages/database/src
+        - action: sync
+          path: ./packages/snmp/src
+          target: /app/packages/snmp/src
+
+volumes:
+  dev_web_next:

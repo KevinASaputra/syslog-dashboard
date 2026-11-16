@@ -8,6 +8,10 @@ COPY package.json bun.lock ./
 
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/collector/package.json ./apps/collector/package.json
+COPY apps/poller/package.json ./apps/poller/package.json
+COPY packages/core/package.json ./packages/core/package.json
+COPY packages/snmp/package.json ./packages/snmp/package.json
+COPY packages/database/package.json ./packages/database/package.json
 
 
 RUN bun install --frozen-lockfile
@@ -38,11 +42,12 @@ ENV SYSLOG_MAX_MESSAGE_BYTES=65535
 RUN addgroup --system --gid 1001 collector \
     && adduser --system --uid 1001 collector
 
-COPY --from=builder --chown=collector:collector \
-  /app/apps/collector/dist ./dist
+COPY --from=builder --chown=collector:collector /app/node_modules ./node_modules
+COPY --from=builder --chown=collector:collector /app/apps/collector/node_modules ./apps/collector/node_modules
+COPY --from=builder --chown=collector:collector /app/apps/collector/dist ./apps/collector/dist
 
 USER collector
 
 EXPOSE 5514/udp
 
-CMD ["node", "dist/index.js"]
+CMD ["node", "apps/collector/dist/index.js"]

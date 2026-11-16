@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { PasswordInput } from "@/components/ui/password-input";
 import { login } from "./actions";
 
 const initialState = { error: "" };
@@ -19,17 +20,19 @@ export function LoginForm() {
           className="glass-input mt-2"
         />
       </label>
-      <label className="block text-sm text-slate-300">
-        Password
-        <input
+      <div>
+        <label htmlFor="login-password" className="block text-sm text-slate-300">
+          Password
+        </label>
+        <PasswordInput
+          id="login-password"
           autoComplete="current-password"
           name="password"
-          type="password"
           required
           maxLength={1024}
           className="glass-input mt-2"
         />
-      </label>
+      </div>
       {state.error ? (
         <p role="alert" className="text-sm text-rose-300">
           {state.error}

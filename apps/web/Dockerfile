@@ -11,6 +11,11 @@ FROM base AS dependencies
 
 COPY package.json bun.lock ./
 COPY apps/web/package.json ./apps/web/package.json
+COPY packages/core/package.json ./packages/core/package.json
+COPY apps/collector/package.json ./apps/collector/package.json
+COPY apps/poller/package.json ./apps/poller/package.json
+COPY packages/snmp/package.json ./packages/snmp/package.json
+COPY packages/database/package.json ./packages/database/package.json
 
 RUN bun install --frozen-lockfile
 
@@ -29,6 +34,7 @@ COPY --from=dependencies /app/apps/web/node_modules ./apps/web/node_modules
 
 COPY package.json bun.lock ./
 COPY apps/web ./apps/web
+COPY packages/core ./packages/core
 
 WORKDIR /app/apps/web
 
