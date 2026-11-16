@@ -33,6 +33,8 @@
     "docker:up": "docker compose --env-file .env.dev up -d",
     "docker:up:build": "docker compose --env-file .env.dev up -d --build",
     "docker:down": "docker compose --env-file .env.dev down",
+    "docker:dev:up": "docker compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up --build --watch",
+    "docker:dev:down": "docker compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml stop web collector poller",
     "docker:down:volumes": "docker compose --env-file .env.dev down --volumes",
     "docker:logs": "docker compose --env-file .env.dev logs -f",
     "docker:logs:web": "docker compose --env-file .env.dev logs -f web",
@@ -46,7 +48,7 @@
     "db:env": "bun --env-file=.env.dev run --filter @syslog/database db:env",
     "db:check": "bun --env-file=.env.dev run --filter @syslog/database db:check",
     "db:typecheck": "bun run --filter @syslog/database typecheck",
-    "admin:create": "bun --env-file=.env.dev apps/web/scripts/create-admin.ts"
+    "admin:create": "bun --env-file=.env.example apps/web/scripts/create-admin.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
