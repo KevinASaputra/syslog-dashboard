@@ -59,9 +59,12 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
       SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
-      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-60000}
+      POLL_SCAN_INTERVAL_MS: ${POLL_SCAN_INTERVAL_MS:-5000}
       POLL_CONCURRENCY: ${POLL_CONCURRENCY:-5}
       SNMP_TIMEOUT_MS: ${SNMP_TIMEOUT_MS:-3000}
+      SNMP_RETRIES: ${SNMP_RETRIES:-1}
+      SNMP_REQUEST_CONCURRENCY: ${SNMP_REQUEST_CONCURRENCY:-3}
+      SNMP_POLL_TIMEOUT_MS: ${SNMP_POLL_TIMEOUT_MS:-45000}
     depends_on:
       postgres:
         condition: service_healthy
@@ -81,6 +84,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syslog_dev_password}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:

@@ -18,6 +18,9 @@ servers, and other network devices.
 ```text
 apps/web         Next.js dashboard
 apps/collector   UDP syslog collector
+apps/poller      SNMPv3 poller and monitoring history
+packages/snmp    SNMPv3 client and MIB decoding
+packages/database PostgreSQL schema and migrations
 infrastructure   Infrastructure documentation
 scripts          Development and testing scripts
 
@@ -40,16 +43,17 @@ Generate the encryption key with:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-Install dependencies and start PostgreSQL:
+Start PostgreSQL and apply the migrations:
+
 ```sh
-bun install
-bun run docker:up
+docker compose --env-file .env.dev up -d postgres
+bun run db:migrate
 ```
 
-Apply database migrations, then run web, collector, and SNMP poller:
+Build and start the dashboard, collector, and SNMP poller:
+
 ```sh
-bun run db:migrate
-bun run dev
+bun run docker:up:build
 ```
 
 ## First administrator
@@ -71,11 +75,36 @@ For local SNMPv3 polling, allow the poller host to reach each device on UDP `161
 Syslog travels separately from each device to the collector on UDP `5514`. Configure the device with the collector's reachable address and permit that source/destination path through firewalls.
 
 For a future VPS deployment, use a private WireGuard tunnel between the VPS and device network. Restrict SNMP UDP `161` and syslog UDP `5514` to private/tunnel addresses. Never expose SNMP to the public internet. WireGuard deployment is not currently implemented.
-## Monitoring limits
+## SNMPv3 monitoring
 
-The poller reads SNMPv3 system identity, uptime, interface state, and octet counters. Traffic rates are calculated from successive samples. Counter resets or device restarts suppress invalid rates. Syslog ingestion receives UDP messages on port `5514`; configure devices to send to the collector's reachable address. Syslog does not provide network flow details; add NetFlow/IPFIX separately if flow-level visibility is required.
+Run `bun run db:migrate` before starting the updated poller and dashboard. Register the device with
+read-only SNMPv3 credentials and its polling interval. The **Devices** detail page shows SNMP
+reachability, CPU, RAM, disk usage, uptime, interface state, traffic totals, bandwidth, and recent
+system samples. PostgreSQL stores the samples and reachability changes.
 
-Configure SNMPv3 credentials when registering each device in the dashboard. The dashboard runs at `http://localhost:3000`; syslog listens on UDP `5514`.
+The SNMP view should allow the system group, IF-MIB/IF-MIB extensions, and HOST-RESOURCES-MIB
+for Linux, Windows Server, and other compatible agents. The Windows SNMP agent must support
+SNMPv3. For Cisco devices identified by `sysObjectID`, the poller also tries CISCO-PROCESS-MIB
+and CISCO-MEMORY-POOL-MIB when the standard CPU or RAM metrics are unavailable. Storage
+coverage depends on the volumes exposed in `hrStorageTable`. An SNMP response can still
+produce a partial sample if a later request times out.
+
+Bandwidth is shown in bits per second from two consecutive samples. Rates are unavailable
+after a restart, counter discontinuity, missed sample, or counter width change. Legacy
+32-bit rates require a reported interface speed and samples close enough to rule out
+unobserved wraps. Historical octet totals are retained, and rates start once two comparable samples
+are available.
+
+`POLL_SCAN_INTERVAL_MS` replaces the former global `POLL_INTERVAL_MS` setting.
+
+| Poller setting | Default | Purpose |
+| --- | --- | --- |
+| `POLL_SCAN_INTERVAL_MS` | 5000 | Delay between due-device scans. Each device uses its registered interval. |
+| `POLL_CONCURRENCY` | 5 | Number of devices polled simultaneously. |
+| `SNMP_TIMEOUT_MS` | 3000 | Timeout for an individual SNMP request. |
+| `SNMP_RETRIES` | 1 | Retries for a timed-out request. |
+| `SNMP_REQUEST_CONCURRENCY` | 3 | Concurrent requests per device after engine discovery. |
+| `SNMP_POLL_TIMEOUT_MS` | 45000 | Deadline for the entire device poll. |
 
 ## Services  :
 

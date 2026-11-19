@@ -39,9 +39,6 @@ services:
       NODE_ENV: development
       DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
       SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
-      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-60000}
-      POLL_CONCURRENCY: ${POLL_CONCURRENCY:-5}
-      SNMP_TIMEOUT_MS: ${SNMP_TIMEOUT_MS:-3000}
     develop:
       watch:
         - action: sync+restart

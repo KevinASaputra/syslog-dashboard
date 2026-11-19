@@ -1,6 +1,7 @@
+import { integerEnvironment } from "./config.js";
 import { closePoller, runPollCycle } from "./scheduler.js";
 
-const interval = Number(process.env.POLL_INTERVAL_MS ?? 60_000);
+const interval = integerEnvironment("POLL_SCAN_INTERVAL_MS", 5_000, 1, 60_000);
 let running = false;
 
 async function tick(): Promise<void> {
@@ -28,4 +29,3 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
-

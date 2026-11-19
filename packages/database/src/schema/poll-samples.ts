@@ -1,7 +1,26 @@
-import { bigint, index, pgTable, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  doublePrecision,
+  index,
+  jsonb,
+  numeric,
+  pgTable,
+  smallint,
+  timestamp,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
 
 import { devices } from "./devices.js";
 import { interfaces } from "./interfaces.js";
+
+export interface DiskSample {
+  index: number;
+  name: string | null;
+  totalBytes: string;
+  usedBytes: string;
+}
 
 export const pollSamples = pgTable(
   "poll_samples",
@@ -12,13 +31,32 @@ export const pollSamples = pgTable(
       .references(() => devices.id, { onDelete: "cascade" }),
     interfaceId: uuid("interface_id").references(() => interfaces.id, { onDelete: "cascade" }),
     sampledAt: timestamp("sampled_at", { withTimezone: true }).notNull().defaultNow(),
-    uptimeTicks: bigint("uptime_ticks", { mode: "bigint" }),
-    inOctets: bigint("in_octets", { mode: "bigint" }),
-    outOctets: bigint("out_octets", { mode: "bigint" }),
+    uptimeTicks: numeric("uptime_ticks", { precision: 30, scale: 0, mode: "bigint" }),
+    hostUptimeTicks: numeric("host_uptime_ticks", { precision: 10, scale: 0, mode: "bigint" }),
+    inOctets: numeric("in_octets", { precision: 30, scale: 0, mode: "bigint" }),
+    outOctets: numeric("out_octets", { precision: 30, scale: 0, mode: "bigint" }),
+    inCounterBits: smallint("in_counter_bits"),
+    outCounterBits: smallint("out_counter_bits"),
+    counterDiscontinuityTicks: numeric("counter_discontinuity_ticks", {
+      precision: 10,
+      scale: 0,
+      mode: "bigint",
+    }),
+    speedBps: numeric("speed_bps", { precision: 20, scale: 0, mode: "number" }),
+    inBytesPerSecond: doublePrecision("in_bytes_per_second"),
+    outBytesPerSecond: doublePrecision("out_bytes_per_second"),
     operStatus: varchar("oper_status", { length: 20 }),
+    cpuPercent: doublePrecision("cpu_percent"),
+    memoryTotalBytes: numeric("memory_total_bytes", { precision: 20, scale: 0, mode: "bigint" }),
+    memoryUsedBytes: numeric("memory_used_bytes", { precision: 20, scale: 0, mode: "bigint" }),
+    disks: jsonb("disks").$type<DiskSample[]>(),
+    partial: boolean("partial"),
   },
   (table) => [
     index("poll_samples_device_time_idx").on(table.deviceId, table.sampledAt),
     index("poll_samples_interface_time_idx").on(table.interfaceId, table.sampledAt),
+    index("poll_samples_system_time_idx")
+      .on(table.deviceId, table.sampledAt)
+      .where(sql`${table.interfaceId} IS NULL`),
   ],
 );

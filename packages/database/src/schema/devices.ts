@@ -26,6 +26,7 @@ export const devices = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     name: varchar("name", { length: 150 }).notNull(),
     hostname: varchar("hostname", { length: 255 }),
+    sysDescription: text("sys_description"),
     ipAddress: inet("ip_address").notNull(),
     deviceType: deviceTypeEnum("device_type").notNull().default("unknown"),
     vendor: varchar("vendor", { length: 100 }),

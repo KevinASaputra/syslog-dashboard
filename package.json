@@ -10,10 +10,10 @@
     "infrastructure/*"
   ],
   "scripts": {
-    "dev": "concurrently --names web,collector,poller \"bun run dev:web\" \"bun run dev:collector\" \"bun run dev:poller\" --env-file=.env.dev run --filter web dev",
+    "dev": "concurrently --names web,collector,poller \"bun run dev:web\" \"bun run dev:collector\" \"bun run dev:poller\"",
     "dev:web": "bun --env-file=.env.dev run --filter web dev",
     "dev:collector": "bun run --filter @syslog/collector dev",
-    "dev:poller": "bun run --filter @syslog/poller dev",
+    "dev:poller": "bun --env-file=.env.dev run --filter @syslog/poller dev",
     "build": "bun run build:web && bun run build:collector && bun run build:poller",
     "build:web": "bun run --filter web build",
     "build:collector": "bun run --filter @syslog/collector build",

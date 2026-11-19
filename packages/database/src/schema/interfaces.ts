@@ -1,4 +1,12 @@
-import { bigint, boolean, index, pgTable, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  pgTable,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
 
 import { devices } from "./devices.js";
 
@@ -16,5 +24,5 @@ export const interfaces = pgTable(
     operUp: boolean("oper_up"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("interfaces_device_idx").on(table.deviceId)],
+  (table) => [uniqueIndex("interfaces_device_index_unique").on(table.deviceId, table.index)],
 );
