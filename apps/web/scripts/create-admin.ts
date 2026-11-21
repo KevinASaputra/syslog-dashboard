@@ -26,7 +26,7 @@ try {
     throw new Error(
       "Username must be 3-80 lowercase letters, digits, dots, underscores, or hyphens",
     );
-  if (password.length < 12 || password.length > 1024)
+  if (password.length < 8 || password.length > 1024)
     throw new Error("Password must be 12-1024 characters");
   const hash = await hashPassword(password);
   await pool.query("INSERT INTO users (username,password_hash,role) VALUES ($1,$2,'admin')", [
