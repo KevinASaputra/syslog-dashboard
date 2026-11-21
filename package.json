@@ -48,7 +48,7 @@
     "db:env": "bun --env-file=.env.dev run --filter @syslog/database db:env",
     "db:check": "bun --env-file=.env.dev run --filter @syslog/database db:check",
     "db:typecheck": "bun run --filter @syslog/database typecheck",
-    "admin:create": "bun --env-file=.env.example apps/web/scripts/create-admin.ts"
+    "admin:create": "bun --env-file=.env.dev apps/web/scripts/create-admin.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
