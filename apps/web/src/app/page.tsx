@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PublicShell } from "@/components/layout/public-shell";
+import { Snmpv3Setup } from "@/components/layout/snmpv3-setup";
 import { Reveal } from "@/components/ui/reveal";
 
 const capabilities = [
@@ -295,7 +296,7 @@ export default function Home() {
               visible
             </p>
             <div className="network-health-card">
-              <h1 className="mt-7 max-w-3xl text-[clamp(3.4rem,7.5vw,6.6rem)] font-medium leading-[.91] tracking-[-.075em]">
+              <h1 className="mt-7 max-w-3xl text-[clamp(3.4rem,7.5vw,6.6rem)] font-medium leading-[.91] mb-3 tracking-[-.075em]">
                 Your network has a story.{" "}
                 <span className="font-serif italic text-[#71875d]">See it clearly.</span>
               </h1>
@@ -329,6 +330,7 @@ export default function Home() {
             <NetworkSketch />
           </Reveal>
         </section>
+        <Snmpv3Setup />
         <section
           id="platform"
           className="border-t border-[#deded3] bg-[#eeeee6] px-6 py-20 sm:px-10 lg:py-28"

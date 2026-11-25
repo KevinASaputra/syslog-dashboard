@@ -331,3 +331,10 @@ select:focus-visible {
     animation: none;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .snmp-packet-motion,
+  .snmp-flow-orbit {
+    display: none;
+  }
+}
