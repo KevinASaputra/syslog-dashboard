@@ -28,4 +28,3 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
-
