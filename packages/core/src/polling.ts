@@ -19,6 +19,8 @@ interface CounterSample {
   hostUptimeTicks: bigint | null;
   discontinuityTicks: bigint | null;
   speedBps: number | null;
+  lastChangeTicks?: bigint | null;
+  operStatus?: number | null;
 }
 
 function uptimeDecreased(previous: bigint | null, current: bigint | null): boolean {
@@ -36,27 +38,41 @@ export function calculateCounterRate(
     previous.bits === null ||
     previous.bits !== current.bits ||
     previous.discontinuityTicks !== current.discontinuityTicks ||
+    previous.lastChangeTicks !== current.lastChangeTicks ||
+    previous.operStatus !== current.operStatus ||
     uptimeDecreased(previous.uptimeTicks, current.uptimeTicks) ||
-    uptimeDecreased(previous.hostUptimeTicks, current.hostUptimeTicks)
+    uptimeDecreased(previous.hostUptimeTicks, current.hostUptimeTicks) ||
+    !Number.isSafeInteger(elapsedMs) ||
+    elapsedMs <= 0
   )
     return null;
 
-  if (current.bits === 64)
-    return calculateRate({ previous: previous.octets, current: current.octets, elapsedMs });
-
+  const modulus = 1n << BigInt(current.bits);
+  if (
+    previous.octets < 0n ||
+    previous.octets >= modulus ||
+    current.octets < 0n ||
+    current.octets >= modulus
+  )
+    return null;
   const speed = Math.max(previous.speedBps ?? 0, current.speedBps ?? 0);
-  const maxOctets = (speed * elapsedMs) / 8000;
-  const modulus = 1n << 32n;
-  if (speed <= 0 || maxOctets >= Number(modulus)) return null;
+  const maxOctets =
+    Number.isSafeInteger(speed) && speed > 0 ? (BigInt(speed) * BigInt(elapsedMs)) / 8000n : null;
+  if ((maxOctets === null && current.bits === 32) || (maxOctets !== null && maxOctets >= modulus))
+    return null;
 
   let octets = current.octets;
   if (octets < previous.octets) {
-    if (current.discontinuityTicks === null) return null;
+    if (current.discontinuityTicks === null || maxOctets === null) return null;
     octets += modulus;
   }
 
-  if (Number(octets - previous.octets) > maxOctets) return null;
+  if (maxOctets !== null && octets - previous.octets > maxOctets) return null;
   return calculateRate({ previous: previous.octets, current: octets, elapsedMs });
+}
+
+export function pollRetryDelay(failures: number, baseMs: number, maxMs: number): number {
+  return Math.min(maxMs, baseMs * 2 ** Math.max(0, failures - 1));
 }
 
 export function transitionStatus(

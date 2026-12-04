@@ -1,12 +1,6 @@
 import "server-only";
 
-import { Pool } from "pg";
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 5,
-  connectionTimeoutMillis: 3000,
-});
+import { getPool } from "@/lib/db";
 
 export interface DashboardData {
   summary: { total: number; up: number; down: number };
@@ -15,6 +9,7 @@ export interface DashboardData {
 }
 
 export async function getDashboardData(): Promise<DashboardData> {
+  const pool = getPool();
   const [summary, devices, logs] = await Promise.all([
     pool.query(
       "SELECT count(*)::int AS total, count(*) FILTER (WHERE status='up')::int AS up, count(*) FILTER (WHERE status='down')::int AS down FROM devices",

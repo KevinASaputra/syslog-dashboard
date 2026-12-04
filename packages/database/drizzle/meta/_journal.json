@@ -29,6 +29,27 @@
       "when": 1795046400000,
       "tag": "0003_snmp_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796007732549,
+      "tag": "0004_snmp_poller_reliability",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796011925570,
+      "tag": "0005_snmp_endpoint",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796100981631,
+      "tag": "0006_history_indexes",
+      "breakpoints": true
     }
   ]
 }

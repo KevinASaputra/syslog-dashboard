@@ -3,12 +3,11 @@ node_modules
 dist
 coverage
 .turbo
+*.tsbuildinfo
 
 .env
-.env.local
-.env.*.local
-.env.dev
-.env.example
+.env.*
+!.env.example
 
 *.log
 
@@ -18,7 +17,7 @@ Thumbs.db
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
-.env.dev
-apps/collector/.env
-apps/collector/.env.dev
-docs
+/docs/*
+!/docs/TEST_REPORT.md
+!/docs/DEPLOYMENT_GUIDE.md
+!/docs/TROUBLESHOOTING.md

@@ -1,36 +1,24 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Syslog Dashboard
 
-## Getting Started
+The Next.js App Router dashboard uses PostgreSQL for authentication, device inventory, and
+monitoring data. Start it from the repository root after applying migrations and creating
+the first administrator.
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```sh
+bun run dev:web
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000/login`. The development command loads `.env.dev` from the root.
+Set `DATABASE_URL` or provide `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+`POSTGRES_HOST`, and `POSTGRES_PORT`. Compose uses the internal PostgreSQL address and
+starts the dashboard after the `migrate` service succeeds.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Set `SNMP_CREDENTIAL_KEY` to the same 32-byte Base64 or Base64URL value as the poller. Next.js
+validates it at server startup. The device registration Server Action encrypts the SNMPv3
+authentication and privacy secrets before writing to PostgreSQL. Supply the encryption key
+through the runtime environment. Keep it out of any `NEXT_PUBLIC_*` variables and build arguments.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The production image runs the Next.js standalone server as the unprivileged `node` user.
+Production uses Secure session cookies. Serve the dashboard over HTTPS and preserve the
+public `Host` header and scheme at the reverse proxy so Server Action origin checks work.
+See the [root README](../../README.md) for Compose setup and the encryption key rotation procedure.

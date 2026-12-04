@@ -1,4 +1,4 @@
-import { Pagination } from "@/components/ui/pagination";
+import Link from "next/link";
 import { Reveal } from "@/components/ui/reveal";
 import { listLogs } from "@/features/logs/queries";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -29,6 +29,13 @@ export default async function LogsPage({
     ),
   );
   const page = await listLogs(params);
+  const link = (direction?: "older" | "newer", cursor?: string) => {
+    const filters = new URLSearchParams(params);
+    for (const key of ["older", "newer", "page"]) filters.delete(key);
+    if (direction && cursor) filters.set(direction, cursor);
+    const query = filters.toString();
+    return query ? `/dashboard/logs?${query}` : "/dashboard/logs";
+  };
   return (
     <section>
       <Reveal>
@@ -37,13 +44,13 @@ export default async function LogsPage({
             Event history
           </p>
           <h1 className="mt-2 text-3xl font-semibold text-[#20251e]">Syslog events</h1>
-          <p className="mt-2 text-sm text-[#6e7268]">
-            {page.total} events match the current filters
-          </p>
         </header>
       </Reveal>
       <Reveal delay={0.08}>
         <form className="mt-6 flex flex-wrap gap-3" action="/dashboard/logs">
+          {params.has("pageSize") ? (
+            <input type="hidden" name="pageSize" value={params.get("pageSize") ?? ""} />
+          ) : null}
           <input
             className={`${control} max-w-xs`}
             name="source"
@@ -97,12 +104,25 @@ export default async function LogsPage({
           {!page.items.length ? (
             <p className="py-8 text-center text-[#6e7268]">No events match these filters.</p>
           ) : null}
-          <Pagination
-            pathname="/dashboard/logs"
-            page={page.page}
-            pageCount={page.pageCount}
-            params={params}
-          />
+          {page.hasCursor || page.older ? (
+            <nav aria-label="Syslog pagination" className="flex flex-wrap gap-3 py-4">
+              {page.hasCursor ? (
+                <Link className={control} href={link()}>
+                  Newest
+                </Link>
+              ) : null}
+              {page.newer ? (
+                <Link className={control} href={link("newer", page.newer)}>
+                  Newer
+                </Link>
+              ) : null}
+              {page.older ? (
+                <Link className={control} href={link("older", page.older)}>
+                  Older
+                </Link>
+              ) : null}
+            </nav>
+          ) : null}
         </div>
       </Reveal>
     </section>

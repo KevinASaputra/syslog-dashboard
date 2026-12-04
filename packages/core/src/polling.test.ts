@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { calculateCounterRate, calculateRate, transitionStatus } from "./polling.js";
+import {
+  calculateCounterRate,
+  calculateRate,
+  pollRetryDelay,
+  transitionStatus,
+} from "./polling.js";
 
 describe("calculateRate", () => {
   test("calculates rates from 64-bit counters", () => {
@@ -73,4 +78,26 @@ describe("calculateCounterRate", () => {
       ),
     ).toBeNull();
   });
+
+  test("uses exact 64-bit deltas and distinguishes plausible wraps from resets", () => {
+    const previous = { ...counter, octets: (1n << 64n) - 300n };
+    const current = { ...previous, octets: 500n, uptimeTicks: 6200n };
+    expect(calculateCounterRate(previous, current, 2000)).toBe(400);
+    expect(calculateCounterRate(counter, { ...current, octets: 500n }, 2000)).toBeNull();
+    const almostFull = { ...previous, octets: previous.octets + 1n };
+    expect(calculateCounterRate(previous, almostFull, 1000)).toBe(1);
+  });
+
+  test("rejects rates across a restart or a link state change even if counters increase", () => {
+    const previous = { ...counter, lastChangeTicks: 10n, operStatus: 1 };
+    const current = { ...previous, octets: previous.octets + 500n };
+    expect(calculateCounterRate(previous, { ...current, lastChangeTicks: 6050n }, 2000)).toBeNull();
+    expect(calculateCounterRate(previous, { ...current, operStatus: 2 }, 2000)).toBeNull();
+  });
+});
+
+test("poll retries double and stop at the configured maximum", () => {
+  expect([1, 2, 3, 4, 50].map((n) => pollRetryDelay(n, 500, 3_000))).toEqual([
+    500, 1000, 2000, 3000, 3000,
+  ]);
 });

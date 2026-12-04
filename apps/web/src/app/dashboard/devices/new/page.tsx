@@ -7,7 +7,22 @@ import { createDevice } from "../actions";
 const inputClass =
   "mt-2 block min-h-11 w-full rounded-xl border border-[#d8d9cf] bg-[#fffef8] px-4 py-2.5 text-sm text-[#20251e] placeholder:text-[#85877d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]";
 
-export default async function NewDevicePage() {
+const registrationErrors = new Map([
+  ["address", "Device name and valid IP address are required."],
+  ["type", "Invalid device type."],
+  ["interval", "Polling interval must be 15–3600 seconds."],
+  ["snmp-host", "SNMP host must be an IP address or DNS name."],
+  ["snmp-port", "SNMP UDP port must be between 1 and 65535."],
+  ["snmp-credentials", "Valid SNMPv3 username, authentication protocol, and secrets are required."],
+  ["duplicate", "A device with this IP address is already registered."],
+  ["save", "Device registration could not be saved."],
+]);
+
+export default async function NewDevicePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>;
+}) {
   const user = await requirePermission("devices:read");
   if (!can(user.role, "devices:write"))
     return (
@@ -23,6 +38,8 @@ export default async function NewDevicePage() {
         </Link>
       </section>
     );
+  const { error } = await searchParams;
+  const errorMessage = typeof error === "string" ? registrationErrors.get(error) : undefined;
   return (
     <section className="mx-auto max-w-4xl">
       <Reveal>
@@ -36,6 +53,14 @@ export default async function NewDevicePage() {
           </p>
         </header>
       </Reveal>
+      {errorMessage ? (
+        <p
+          role="alert"
+          className="mt-4 rounded-xl border border-[#e4c8bf] bg-[#faf0ec] px-4 py-3 text-sm text-[#823d30]"
+        >
+          {errorMessage}
+        </p>
+      ) : null}
       <Reveal delay={0.08}>
         <form
           action={createDevice}
@@ -91,6 +116,26 @@ export default async function NewDevicePage() {
               SNMPv3 authentication (authPriv recommended)
             </legend>
             <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm text-[#52574d]">
+                SNMP host (optional)
+                <input
+                  className={inputClass}
+                  name="snmpHost"
+                  maxLength={253}
+                  placeholder="Uses device IP by default"
+                />
+              </label>
+              <label className="text-sm text-[#52574d]">
+                SNMP UDP port
+                <input
+                  className={inputClass}
+                  name="snmpPort"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  defaultValue={161}
+                />
+              </label>
               <label className="text-sm text-[#52574d]">
                 Security username
                 <input

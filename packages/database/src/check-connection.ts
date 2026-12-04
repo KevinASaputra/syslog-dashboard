@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { closeDatabase, database } from "./index.js";
+import { postgresErrorCode } from "./pool.js";
 
 try {
   const result = await database.execute(sql`
@@ -12,7 +13,7 @@ try {
 
   console.info("[database] Connection successful", result.rows);
 } catch (error: unknown) {
-  console.error("[database] Connection failed", error);
+  console.error(`[database] Connection failed (${postgresErrorCode(error)})`);
   process.exitCode = 1;
 } finally {
   await closeDatabase();

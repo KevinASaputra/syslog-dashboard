@@ -1,29 +1,30 @@
-FROM oven/bun:1.3.12-alpine AS dependencies
-WORKDIR /app
-COPY package.json bun.lock ./
-COPY apps/poller/package.json ./apps/poller/package.json
-COPY apps/collector/package.json ./apps/collector/package.json
-COPY apps/web/package.json ./apps/web/package.json
-COPY packages/core/package.json ./packages/core/package.json
-COPY packages/snmp/package.json ./packages/snmp/package.json
-COPY packages/database/package.json ./packages/database/package.json
-RUN bun install --frozen-lockfile
+# syntax=docker/dockerfile:1
 
-FROM node:24-alpine AS builder
+FROM node:24-alpine AS dependencies
+COPY --from=oven/bun:1.3.12-alpine /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
-COPY --from=dependencies /app/node_modules ./node_modules
-COPY --from=dependencies /app/apps/poller/node_modules ./apps/poller/node_modules
-COPY packages ./packages
-COPY --from=dependencies /app/packages/snmp/node_modules ./packages/snmp/node_modules
-COPY apps/poller ./apps/poller
-WORKDIR /app/apps/poller
-RUN ../../node_modules/.bin/tsc --project tsconfig.build.json
+
+COPY package.json bun.lock bunfig.toml ./
+COPY apps/collector/package.json ./apps/collector/
+COPY apps/poller/package.json ./apps/poller/
+COPY apps/web/package.json ./apps/web/
+COPY packages/core/package.json ./packages/core/
+COPY packages/database/package.json ./packages/database/
+COPY packages/snmp/package.json ./packages/snmp/
+
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
+
+FROM dependencies AS builder
+COPY apps/poller/src ./apps/poller/src
+COPY packages/core/src ./packages/core/src
+COPY packages/database/src ./packages/database/src
+COPY packages/snmp/src ./packages/snmp/src
+RUN bun run --filter @syslog/poller build:container
 
 FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/apps/poller/node_modules ./apps/poller/node_modules
-COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/apps/poller/dist ./apps/poller/dist
-CMD ["node", "apps/poller/dist/index.js"]
+COPY --from=builder /app/apps/poller/dist/poller.cjs ./poller.cjs
+
+USER node
+CMD ["node", "poller.cjs"]

@@ -5,11 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./config": "./src/config.ts",
+    "./pool": "./src/pool.ts",
     "./schema": "./src/schema/index.ts"
   },
   "scripts": {
     "db:generate": "bun --bun x drizzle-kit generate --config=drizzle.config.ts",
-    "db:migrate": "drizzle-kit migrate --config=drizzle.config.ts",
+    "db:migrate": "bun --no-env-file src/migrate.ts",
+    "db:retention": "bun --no-env-file src/retention-cli.ts",
+    "build:container": "bun build src/migrate.ts --target=node --format=cjs --outfile=dist/migrate.cjs",
     "db:push": "drizzle-kit push --config=drizzle.config.ts",
     "db:studio": "drizzle-kit studio --config=drizzle.config.ts",
     "db:env": "bun src/check-env.ts",

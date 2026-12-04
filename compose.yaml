@@ -1,32 +1,49 @@
 name: syslog-platform
 
+x-postgres-settings: &postgres-settings
+  POSTGRES_DB: ${POSTGRES_DB:-syslog}
+  POSTGRES_USER: ${POSTGRES_USER:-syslog}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+
+x-postgres-client: &postgres-client
+  <<: *postgres-settings
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+
+x-snmp-credentials: &snmp-credentials
+  SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?Set SNMP_CREDENTIAL_KEY}
+
 services:
   postgres:
     image: postgres:17-alpine
     container_name: syslog-postgres
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-syslog}
-      POSTGRES_USER: ${POSTGRES_USER:-syslog}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syslog_dev_password}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    environment: *postgres-settings
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - syslog_network
     healthcheck:
-      test:
-        - CMD-SHELL
-        - >
-          pg_isready
-          -U ${POSTGRES_USER:-syslog}
-          -d ${POSTGRES_DB:-syslog}
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
 
+  migrate:
+    build:
+      context: .
+      dockerfile: packages/database/Dockerfile
+    restart: "no"
+    environment:
+      <<: *postgres-client
+      POSTGRES_USER: ${MIGRATION_DB_USER:-${POSTGRES_USER:-syslog}}
+      POSTGRES_PASSWORD: ${MIGRATION_DB_PASSWORD:-${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - syslog_network
 
   collector:
     container_name: syslog-collector
@@ -34,40 +51,60 @@ services:
       context: .
       dockerfile: apps/collector/Dockerfile
     restart: unless-stopped
+    stop_grace_period: 75s
     environment:
+      <<: *postgres-client
+      POSTGRES_USER: ${COLLECTOR_DB_USER:-${POSTGRES_USER:-syslog}}
+      POSTGRES_PASSWORD: ${COLLECTOR_DB_PASSWORD:-${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}}
       NODE_ENV: production
       SYSLOG_HOST: 0.0.0.0
       SYSLOG_UDP_PORT: 5514
-      SYSLOG_MAX_MESSAGE_BYTES: 65535
-      DATABASE_URL: >-
-        postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
+      SYSLOG_MAX_MESSAGE_BYTES: ${SYSLOG_MAX_MESSAGE_BYTES:-65535}
+      SYSLOG_QUEUE_MAX_MESSAGES: ${SYSLOG_QUEUE_MAX_MESSAGES:-8192}
+      SYSLOG_QUEUE_MAX_BYTES: ${SYSLOG_QUEUE_MAX_BYTES:-16777216}
+      SYSLOG_BATCH_SIZE: ${SYSLOG_BATCH_SIZE:-256}
+      SYSLOG_BATCH_MAX_BYTES: ${SYSLOG_BATCH_MAX_BYTES:-1048576}
+      SYSLOG_BATCH_FLUSH_MS: ${SYSLOG_BATCH_FLUSH_MS:-25}
+      SYSLOG_UDP_RECV_BUFFER_BYTES: ${SYSLOG_UDP_RECV_BUFFER_BYTES:-1048576}
+      SYSLOG_METRICS_INTERVAL_MS: ${SYSLOG_METRICS_INTERVAL_MS:-10000}
+      SYSLOG_SHUTDOWN_TIMEOUT_MS: ${SYSLOG_SHUTDOWN_TIMEOUT_MS:-20000}
+      SYSLOG_DB_TIMEOUT_MS: ${SYSLOG_DB_TIMEOUT_MS:-3000}
+      SYSLOG_DB_RETRIES: ${SYSLOG_DB_RETRIES:-2}
+      SYSLOG_RFC3164_OFFSET_MINUTES: ${SYSLOG_RFC3164_OFFSET_MINUTES:-0}
     ports:
-      - "${SYSLOG_UDP_PORT:-5514}:5514/udp"
+      - target: 5514
+        published: "${SYSLOG_UDP_PORT:-5514}"
+        host_ip: ${SYSLOG_BIND_ADDRESS:-0.0.0.0}
+        protocol: udp
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - syslog_network
 
   poller:
-    container_name: syslog-poller
     build:
       context: .
       dockerfile: apps/poller/Dockerfile
     restart: unless-stopped
+    stop_grace_period: 30s
     environment:
+      <<: [*postgres-client, *snmp-credentials]
+      POSTGRES_USER: ${POLLER_DB_USER:-${POSTGRES_USER:-syslog}}
+      POSTGRES_PASSWORD: ${POLLER_DB_PASSWORD:-${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}}
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
-      SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
       POLL_SCAN_INTERVAL_MS: ${POLL_SCAN_INTERVAL_MS:-5000}
+      POLL_BATCH_SIZE: ${POLL_BATCH_SIZE:-25}
       POLL_CONCURRENCY: ${POLL_CONCURRENCY:-5}
+      POLL_RETRY_BASE_MS: ${POLL_RETRY_BASE_MS:-5000}
+      POLL_RETRY_MAX_MS: ${POLL_RETRY_MAX_MS:-300000}
       SNMP_TIMEOUT_MS: ${SNMP_TIMEOUT_MS:-3000}
       SNMP_RETRIES: ${SNMP_RETRIES:-1}
       SNMP_REQUEST_CONCURRENCY: ${SNMP_REQUEST_CONCURRENCY:-3}
       SNMP_POLL_TIMEOUT_MS: ${SNMP_POLL_TIMEOUT_MS:-45000}
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - syslog_network
 
@@ -78,18 +115,17 @@ services:
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
     environment:
+      <<: [*postgres-client, *snmp-credentials]
+      POSTGRES_USER: ${WEB_DB_USER:-${POSTGRES_USER:-syslog}}
+      POSTGRES_PASSWORD: ${WEB_DB_PASSWORD:-${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}}
       NODE_ENV: production
-      POSTGRES_DB: ${POSTGRES_DB:-syslog}
-      POSTGRES_USER: ${POSTGRES_USER:-syslog}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syslog_dev_password}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - target: 3000
+        published: "${WEB_PORT:-3000}"
+        host_ip: ${WEB_BIND_ADDRESS:-127.0.0.1}
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - syslog_network
 

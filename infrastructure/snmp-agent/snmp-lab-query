@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+case "${1:-}" in
+    get|walk|set) operation=$1; shift ;;
+    state)
+        state=/var/lib/snmp/snmpd.conf
+        test "$(stat -c %a /var/lib/snmp)" = 700
+        test "$(stat -c %a "$state")" = 600
+        grep -q '^oldEngineID ' "$state"
+        grep -q '^usmUser ' "$state"
+        ! grep -q '^createUser ' "$state"
+        exit $?
+        ;;
+    *) echo "Usage: snmp-lab-query get|walk|set [options] target OID ..." >&2; exit 2 ;;
+esac
+
+export SNMPCONFPATH=/run/snmp-lab/client
+exec "snmp$operation" -m '' -On -t 2 -r 1 "$@"

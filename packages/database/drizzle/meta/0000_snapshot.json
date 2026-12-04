@@ -303,12 +303,8 @@
           "name": "logs_device_id_devices_id_fk",
           "tableFrom": "logs",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -324,14 +320,7 @@
     "public.device_type": {
       "name": "device_type",
       "schema": "public",
-      "values": [
-        "router",
-        "switch",
-        "firewall",
-        "windows_server",
-        "linux_server",
-        "unknown"
-      ]
+      "values": ["router", "switch", "firewall", "windows_server", "linux_server", "unknown"]
     }
   },
   "schemas": {},

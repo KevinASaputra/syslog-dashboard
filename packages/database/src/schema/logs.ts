@@ -38,6 +38,8 @@ export const logs = pgTable(
   },
   (table) => [
     index("logs_received_at_idx").on(table.receivedAt),
+    index("logs_received_cursor_idx").on(table.receivedAt, table.id),
+    index("logs_severity_received_cursor_idx").on(table.severity, table.receivedAt, table.id),
     index("logs_device_received_at_idx").on(table.deviceId, table.receivedAt),
     index("logs_severity_idx").on(table.severity),
     index("logs_source_ip_idx").on(table.sourceIp),

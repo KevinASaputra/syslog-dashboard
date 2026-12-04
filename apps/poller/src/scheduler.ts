@@ -1,43 +1,42 @@
-import { credentialKeyFromEnvironment, decryptSecret } from "@syslog/core/credentials";
-import { pollDevice, type SnmpDeviceConfig, SnmpPollError } from "@syslog/snmp/client";
-import { Pool } from "pg";
-import { integerEnvironment } from "./config.js";
-import { savePoll } from "./persistence.js";
+import { decryptSecret } from "@syslog/core/credentials";
+import { postgresErrorCode } from "@syslog/database/pool";
+import {
+  pollDevice,
+  type SnmpDeviceConfig,
+  SnmpPollError,
+  type SnmpPollOptions,
+} from "@syslog/snmp/client";
+import type { Pool } from "pg";
+import { claimDevices, type PollableDevice, releasePolls } from "./leases.js";
+import { type PollOutcome, savePoll } from "./persistence.js";
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  database: process.env.POSTGRES_DB,
-  user: process.env.POSTGRES_USER,
-  password: process.env.POSTGRES_PASSWORD,
-  host: process.env.POSTGRES_HOST,
-  port: process.env.POSTGRES_PORT ? Number(process.env.POSTGRES_PORT) : undefined,
-  max: 5,
-  connectionTimeoutMillis: 5_000,
-});
-const key = credentialKeyFromEnvironment();
-const concurrency = integerEnvironment("POLL_CONCURRENCY", 5, 1, 100);
-const snmpOptions = {
-  timeoutMs: integerEnvironment("SNMP_TIMEOUT_MS", 3000, 1, 60_000),
-  retries: integerEnvironment("SNMP_RETRIES", 1, 0, 5),
-  requestConcurrency: integerEnvironment("SNMP_REQUEST_CONCURRENCY", 3, 1, 10),
-  pollTimeoutMs: integerEnvironment("SNMP_POLL_TIMEOUT_MS", 45_000, 1, 300_000),
-};
-
-interface PollableDevice {
-  id: string;
-  ip_address: string;
-  snmp_username: string | null;
-  snmp_security_level: SnmpDeviceConfig["securityLevel"] | null;
-  snmp_auth_protocol: SnmpDeviceConfig["authProtocol"] | null;
-  snmp_auth_secret_encrypted: string | null;
-  snmp_privacy_protocol: SnmpDeviceConfig["privacyProtocol"] | null;
-  snmp_privacy_secret_encrypted: string | null;
-  last_poll_at: string | null;
+export interface PollSchedulerOptions {
+  batchSize: number;
+  concurrency: number;
+  retry: { baseMs: number; maxMs: number };
+  snmp: SnmpPollOptions & { pollTimeoutMs: number };
 }
 
-function deviceConfig(device: PollableDevice): SnmpDeviceConfig {
+export function logPoller(
+  level: "info" | "warn" | "error",
+  event: string,
+  fields: Record<string, unknown> = {},
+): void {
+  console[level](
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      level,
+      service: "poller",
+      event,
+      ...fields,
+    }),
+  );
+}
+
+function deviceConfig(device: PollableDevice, key: Buffer): SnmpDeviceConfig {
   const {
-    ip_address,
+    snmp_host,
+    snmp_port,
     snmp_username,
     snmp_security_level,
     snmp_auth_protocol,
@@ -46,63 +45,114 @@ function deviceConfig(device: PollableDevice): SnmpDeviceConfig {
     snmp_privacy_secret_encrypted,
   } = device;
   if (!snmp_username || !snmp_security_level || !snmp_auth_protocol || !snmp_auth_secret_encrypted)
-    throw new Error("SNMPv3 credentials incomplete");
-  return {
-    host: ip_address,
-    username: snmp_username,
-    securityLevel: snmp_security_level,
-    authProtocol: snmp_auth_protocol,
-    authKey: decryptSecret(snmp_auth_secret_encrypted, key),
-    ...(snmp_security_level === "authPriv" && snmp_privacy_secret_encrypted
-      ? {
-          privacyProtocol: snmp_privacy_protocol ?? "aes",
-          privacyKey: decryptSecret(snmp_privacy_secret_encrypted, key),
-        }
-      : {}),
-  };
-}
-
-async function poll(device: PollableDevice): Promise<void> {
-  let data: Awaited<ReturnType<typeof pollDevice>> | null;
+    throw new SnmpPollError("configuration");
   try {
-    data = await pollDevice(deviceConfig(device), snmpOptions);
-  } catch (error) {
-    if (!(error instanceof SnmpPollError)) throw error;
-    console.warn("[poller] SNMP unavailable", device.ip_address, error.message);
-    data = null;
+    return {
+      host: snmp_host,
+      port: snmp_port,
+      username: snmp_username,
+      securityLevel: snmp_security_level,
+      authProtocol: snmp_auth_protocol,
+      authKey: decryptSecret(snmp_auth_secret_encrypted, key),
+      ...(snmp_security_level === "authPriv" && snmp_privacy_secret_encrypted
+        ? {
+            privacyProtocol: snmp_privacy_protocol ?? "aes",
+            privacyKey: decryptSecret(snmp_privacy_secret_encrypted, key),
+          }
+        : {}),
+    };
+  } catch {
+    throw new SnmpPollError("configuration");
   }
-  if (data?.warnings.length)
-    console.warn("[poller] Partial SNMP poll", device.ip_address, data.warnings.join(" | "));
-  await savePoll(pool, device.id, device.last_poll_at, data);
 }
 
-export async function runPollCycle(): Promise<void> {
-  const { rows: devices } = await pool.query<PollableDevice>(
-    `SELECT id, host(ip_address) AS ip_address, snmp_username, snmp_security_level,
-      snmp_auth_protocol, snmp_auth_secret_encrypted, snmp_privacy_protocol,
-      snmp_privacy_secret_encrypted, last_poll_at::text
-    FROM devices WHERE snmp_enabled AND (
-      last_poll_at IS NULL OR last_poll_at <= now() - make_interval(secs => poll_interval_seconds)
-    ) ORDER BY last_poll_at NULLS FIRST, id`,
-  );
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, devices.length) }, async () => {
-      for (let device = devices[next++]; device; device = devices[next++]) {
-        try {
-          await poll(device);
-        } catch (error) {
-          console.error(
-            "[poller] Configuration or persistence failed",
-            device.ip_address,
-            error instanceof Error ? error.message : "unknown error",
-          );
+export class PollScheduler {
+  constructor(
+    private readonly pool: Pool,
+    private readonly key: Buffer,
+    private readonly options: PollSchedulerOptions,
+    private readonly poll: typeof pollDevice = pollDevice,
+  ) {}
+
+  async runCycle(signal: AbortSignal): Promise<number> {
+    let claimed = 0;
+    while (!signal.aborted && claimed < this.options.batchSize) {
+      const limit = Math.min(this.options.concurrency, this.options.batchSize - claimed);
+      // Claim only work that can start now. Reserve time to persist the result after the SNMP deadline.
+      const leaseMs = this.options.snmp.pollTimeoutMs + 30_000;
+      const latestNetworkEnd = performance.now() + leaseMs - 15_000;
+      const devices = await claimDevices(this.pool, limit, leaseMs);
+      claimed += devices.length;
+      await Promise.all(devices.map((device) => this.runDevice(device, signal, latestNetworkEnd)));
+      if (signal.aborted) await releasePolls(this.pool, devices);
+      if (devices.length < limit) break;
+    }
+    return claimed;
+  }
+
+  private async runDevice(
+    device: PollableDevice,
+    signal: AbortSignal,
+    latestNetworkEnd: number,
+  ): Promise<void> {
+    const started = performance.now();
+    try {
+      let outcome: PollOutcome;
+      try {
+        signal.throwIfAborted();
+        const config = deviceConfig(device, this.key);
+        const pollTimeoutMs = Math.min(
+          this.options.snmp.pollTimeoutMs,
+          Math.floor(latestNetworkEnd - performance.now()),
+        );
+        if (pollTimeoutMs < 1) {
+          await releasePolls(this.pool, [device]);
+          return;
         }
+        outcome = {
+          data: await this.poll(config, { ...this.options.snmp, pollTimeoutMs, signal }),
+        };
+      } catch (error) {
+        if (signal.aborted) return;
+        if (!(error instanceof SnmpPollError)) {
+          logPoller("error", "unexpected_poll_error", { deviceId: device.id });
+          return;
+        }
+        outcome = { error };
       }
-    }),
-  );
-}
 
-export async function closePoller(): Promise<void> {
-  await pool.end();
+      if (signal.aborted) return;
+      const saved = await savePoll(this.pool, device, outcome, this.options.retry);
+      const common = { deviceId: device.id, durationMs: Math.round(performance.now() - started) };
+      if (!saved) {
+        await releasePolls(this.pool, [device]);
+        logPoller("warn", "poll_discarded", common);
+      } else if ("error" in outcome) {
+        logPoller("warn", "poll_failed", {
+          ...common,
+          code: outcome.error.code,
+          transport: outcome.error.transportStatus,
+          authentication: outcome.error.authenticationStatus,
+          metrics: "unavailable",
+        });
+      } else {
+        const { data } = outcome;
+        logPoller(data.warnings.length ? "warn" : "info", "poll_completed", {
+          ...common,
+          transport: "reachable",
+          authentication: data.authenticationStatus,
+          metrics: data.metricStatus,
+          interfaceCount: data.interfaces.length,
+          inventoryComplete: data.inventoryIndexes !== null,
+          warnings: data.warnings,
+        });
+      }
+    } catch (error) {
+      // An unreleased lease expires if PostgreSQL is unavailable during completion.
+      logPoller("error", "poll_database_error", {
+        deviceId: device.id,
+        code: postgresErrorCode(error),
+      });
+    }
+  }
 }

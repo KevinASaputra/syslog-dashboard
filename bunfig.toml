@@ -1,3 +1,6 @@
+env = false
+
 [install]
+# Keep the workspace layout identical on developer machines and in image builds.
 linker = "hoisted"
 peer = true

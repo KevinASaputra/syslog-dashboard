@@ -18,7 +18,9 @@ coverage
 
 .turbo
 **/.turbo
+**/*.tsbuildinfo
 
+# Runtime environment files are supplied outside the image build.
 .env
 .env.*
 **/.env

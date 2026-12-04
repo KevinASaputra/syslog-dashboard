@@ -1,0 +1,24 @@
+# Use with compose.yaml, compose.dev.yaml and a dedicated Compose project.
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+  collector:
+    container_name: !reset null
+    build: !reset null
+    ports: !reset []
+  poller:
+    build: !reset null
+  web:
+    container_name: !reset null
+    build: !reset null
+    ports: !override
+      - "127.0.0.1:${SNMP_LAB_WEB_PORT:-13000}:3000"
+
+networks:
+  syslog_network:
+    name: !reset null
+
+volumes:
+  postgres_data:
+    name: !reset null

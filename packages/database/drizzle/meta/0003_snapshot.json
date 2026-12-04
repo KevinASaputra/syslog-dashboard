@@ -69,12 +69,8 @@
           "name": "device_events_device_id_devices_id_fk",
           "tableFrom": "device_events",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -353,12 +349,8 @@
           "name": "interfaces_device_id_devices_id_fk",
           "tableFrom": "interfaces",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -552,12 +544,8 @@
           "name": "logs_device_id_devices_id_fk",
           "tableFrom": "logs",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -766,12 +754,8 @@
           "name": "poll_samples_device_id_devices_id_fk",
           "tableFrom": "poll_samples",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -779,12 +763,8 @@
           "name": "poll_samples_interface_id_interfaces_id_fk",
           "tableFrom": "poll_samples",
           "tableTo": "interfaces",
-          "columnsFrom": [
-            "interface_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["interface_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -875,12 +855,8 @@
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -890,9 +866,7 @@
         "sessions_token_hash_unique": {
           "name": "sessions_token_hash_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
+          "columns": ["token_hash"]
         }
       },
       "policies": {},
@@ -974,9 +948,7 @@
         "users_username_unique": {
           "name": "users_username_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "username"
-          ]
+          "columns": ["username"]
         }
       },
       "policies": {},
@@ -988,23 +960,12 @@
     "public.device_type": {
       "name": "device_type",
       "schema": "public",
-      "values": [
-        "router",
-        "switch",
-        "firewall",
-        "windows_server",
-        "linux_server",
-        "unknown"
-      ]
+      "values": ["router", "switch", "firewall", "windows_server", "linux_server", "unknown"]
     },
     "public.user_role": {
       "name": "user_role",
       "schema": "public",
-      "values": [
-        "admin",
-        "operator",
-        "viewer"
-      ]
+      "values": ["admin", "operator", "viewer"]
     }
   },
   "schemas": {},

@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { can, type Permission, type Role } from "./auth";
+import { can, type Permission, type Role } from "./auth.js";
 
 describe("role permissions", () => {
   test("admin can use every permission", () => {
-    const permissions: Permission[] = ["users:manage", "devices:read", "devices:write", "logs:read", "dashboard:read"];
+    const permissions: Permission[] = [
+      "users:manage",
+      "devices:read",
+      "devices:write",
+      "logs:read",
+      "dashboard:read",
+    ];
     for (const permission of permissions) expect(can("admin", permission)).toBe(true);
   });
 

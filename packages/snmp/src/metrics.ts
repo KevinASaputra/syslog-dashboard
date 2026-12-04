@@ -8,6 +8,7 @@ export const interfaceOids = {
   description: `${ifEntry}.2`,
   adminStatus: `${ifEntry}.7`,
   operStatus: `${ifEntry}.8`,
+  lastChange: `${ifEntry}.9`,
   name: `${ifXEntry}.1`,
   in64: `${ifXEntry}.6`,
   out64: `${ifXEntry}.10`,
@@ -37,8 +38,11 @@ export interface InterfaceMetric {
   description: string | null;
   adminStatus: number | null;
   operStatus: number | null;
+  lastChangeTicks: bigint | null;
   inOctets: bigint | null;
   outOctets: bigint | null;
+  inObservedAt: Date | null;
+  outObservedAt: Date | null;
   inCounterBits: 32 | 64 | null;
   outCounterBits: 32 | 64 | null;
   speedBps: number | null;
@@ -62,7 +66,10 @@ function status(value: Varbind | undefined, max: bigint): number | null {
 
 type VarbindMap = Map<string, Varbind>;
 
-export function interfaceMetrics(values: VarbindMap): InterfaceMetric[] {
+export function interfaceMetrics(
+  values: VarbindMap,
+  observedAt = new Map<string, Date>(),
+): InterfaceMetric[] {
   const indexes = new Set<number>();
   for (const root of [...Object.values(interfaceOids), ...Object.values(legacyInterfaceOids)]) {
     for (const index of indexedRows(values.values(), root, (value) => value).keys())
@@ -88,8 +95,21 @@ export function interfaceMetrics(values: VarbindMap): InterfaceMetric[] {
         description,
         adminStatus: status(get(interfaceOids.adminStatus), 3n),
         operStatus: status(get(interfaceOids.operStatus), 7n),
+        lastChangeTicks: unsignedValue(get(interfaceOids.lastChange), ObjectType.TimeTicks),
         inOctets: in64 ?? in32,
         outOctets: out64 ?? out32,
+        inObservedAt:
+          in64 !== null || in32 !== null
+            ? (observedAt.get(
+                `${in64 !== null ? interfaceOids.in64 : legacyInterfaceOids.in32}.${index}`,
+              ) ?? null)
+            : null,
+        outObservedAt:
+          out64 !== null || out32 !== null
+            ? (observedAt.get(
+                `${out64 !== null ? interfaceOids.out64 : legacyInterfaceOids.out32}.${index}`,
+              ) ?? null)
+            : null,
         inCounterBits: in64 !== null ? 64 : in32 !== null ? 32 : null,
         outCounterBits: out64 !== null ? 64 : out32 !== null ? 32 : null,
         speedBps: exactSpeed ?? (highSpeed ? Number(highSpeed) * 1_000_000 : null),

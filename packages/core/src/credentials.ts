@@ -32,10 +32,15 @@ export function decryptSecret(ciphertext: string, key: Buffer): string {
   ]).toString("utf8");
 }
 
-export function credentialKeyFromEnvironment(): Buffer {
-  const value = process.env.SNMP_CREDENTIAL_KEY;
+export function credentialKeyFromEnvironment(environment = process.env): Buffer {
+  const value = environment.SNMP_CREDENTIAL_KEY?.trim();
   if (!value) throw new Error("SNMP_CREDENTIAL_KEY is required");
+
+  const invalid = "SNMP_CREDENTIAL_KEY must encode 32 bytes as Base64 or Base64URL";
+  if (!/^(?:[A-Za-z0-9+/]{43}|[A-Za-z0-9_-]{43})=?$/.test(value)) throw new Error(invalid);
+
   const key = Buffer.from(value, "base64");
-  validateKey(key);
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/").replace(/=$/, "");
+  if (key.toString("base64").slice(0, -1) !== normalized) throw new Error(invalid);
   return key;
 }

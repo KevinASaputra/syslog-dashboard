@@ -12,9 +12,25 @@ import {
   legacyInterfaceOids,
   storageMetrics,
 } from "./metrics.ts";
-import { objectId, textValue, unsignedValue } from "./varbinds.ts";
+import {
+  type AuthenticationStatus,
+  type MetricStatus,
+  type PollFailure,
+  request,
+  requestFailure,
+  SnmpPollError,
+  walkSubtree,
+} from "./requests.ts";
+import { indexedRows, objectId, textValue, unsignedValue } from "./varbinds.ts";
 
 export type { InterfaceMetric } from "./metrics.ts";
+export {
+  type AuthenticationStatus,
+  type MetricStatus,
+  type PollFailure,
+  SnmpPollError,
+  type TransportStatus,
+} from "./requests.ts";
 
 const systemOids = {
   name: "1.3.6.1.2.1.1.5.0",
@@ -22,6 +38,7 @@ const systemOids = {
   object: "1.3.6.1.2.1.1.2.0",
   uptime: "1.3.6.1.2.1.1.3.0",
   hostUptime: "1.3.6.1.2.1.25.1.1.0",
+  interfaceCount: "1.3.6.1.2.1.2.1.0",
 };
 const authProtocols = ["sha", "sha256", "sha384", "sha512"] as const;
 
@@ -41,7 +58,10 @@ export interface SnmpPollOptions {
   retries?: number;
   requestConcurrency?: number;
   pollTimeoutMs?: number;
+  signal?: AbortSignal;
 }
+
+type MetricGroup = "system" | "cpu" | "memory" | "disks" | "traffic";
 
 export interface DevicePollResult {
   sampledAt: Date;
@@ -53,14 +73,11 @@ export interface DevicePollResult {
   memory: CapacityMetric | null;
   disks: DiskMetric[];
   interfaces: InterfaceMetric[];
-  warnings: string[];
-}
-
-export class SnmpPollError extends Error {
-  constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : "SNMP system request failed", { cause });
-    this.name = "SnmpPollError";
-  }
+  inventoryIndexes: number[] | null;
+  authenticationStatus: AuthenticationStatus;
+  metricStatus: MetricStatus;
+  metricObservedAt: Partial<Record<MetricGroup, Date>>;
+  warnings: { code: PollFailure; oid?: string }[];
 }
 
 function createUser(config: SnmpDeviceConfig): snmp.User {
@@ -70,7 +87,7 @@ function createUser(config: SnmpDeviceConfig): snmp.User {
     !authProtocols.includes(config.authProtocol) ||
     (config.securityLevel !== "authPriv" && config.securityLevel !== "authNoPriv")
   )
-    throw new Error("Invalid SNMPv3 authentication settings");
+    throw new SnmpPollError("configuration");
 
   const authentication = {
     name: config.username,
@@ -81,76 +98,13 @@ function createUser(config: SnmpDeviceConfig): snmp.User {
     return { ...authentication, level: snmp.SecurityLevel.authNoPriv };
 
   if (!config.privacyKey || (config.privacyProtocol && config.privacyProtocol !== "aes"))
-    throw new Error("Invalid SNMPv3 privacy settings");
+    throw new SnmpPollError("configuration");
   return {
     ...authentication,
     level: snmp.SecurityLevel.authPriv,
     privProtocol: snmp.PrivProtocols.aes,
     privKey: config.privacyKey,
   };
-}
-
-function request<T>(
-  signal: AbortSignal,
-  send: (resolve: (value: T) => void, reject: (error: unknown) => void) => void,
-): Promise<T> {
-  let abort: (() => void) | undefined;
-  const pending = new Promise<T>((resolve, reject) => {
-    signal.throwIfAborted();
-    abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    send(resolve, reject);
-  });
-  return pending.finally(() => {
-    if (abort) signal.removeEventListener("abort", abort);
-  });
-}
-
-function read(session: snmp.Session, oids: string[], signal: AbortSignal): Promise<snmp.Varbind[]> {
-  return request(signal, (resolve, reject) => {
-    session.get(oids, (error, varbinds) => {
-      if (error) reject(error);
-      else if (varbinds?.length) resolve(varbinds);
-      else reject(new Error("SNMP response is empty"));
-    });
-  });
-}
-
-async function collectSubtrees(
-  session: snmp.Session,
-  roots: string[],
-  concurrency: number,
-  signal: AbortSignal,
-  values: Map<string, snmp.Varbind>,
-  warnings: string[],
-): Promise<void> {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, roots.length) }, async () => {
-      while (!signal.aborted) {
-        const oid = roots[next++];
-        if (!oid) return;
-        try {
-          await request<void>(signal, (resolve, reject) => {
-            session.subtree(
-              oid,
-              15,
-              (varbinds) => {
-                for (const value of varbinds) {
-                  if (!snmp.isVarbindError(value) && value.oid.startsWith(`${oid}.`))
-                    values.set(value.oid, value);
-                }
-              },
-              (error) => (error ? reject(error) : resolve(undefined)),
-            );
-          });
-        } catch (error) {
-          if (!signal.aborted)
-            warnings.push(`${oid}: ${error instanceof Error ? error.message : "request failed"}`);
-        }
-      }
-    }),
-  );
 }
 
 export async function pollDevice(
@@ -162,6 +116,7 @@ export async function pollDevice(
     retries = 1,
     requestConcurrency = 3,
     pollTimeoutMs = 45_000,
+    signal: shutdown,
   } = typeof options === "number" ? { timeoutMs: options } : options;
   if (
     !Number.isSafeInteger(timeoutMs) ||
@@ -175,75 +130,213 @@ export async function pollDevice(
     pollTimeoutMs < 1 ||
     pollTimeoutMs > 2_147_483_647
   )
-    throw new Error("Invalid SNMP poll options");
+    throw new SnmpPollError("configuration");
 
+  shutdown?.throwIfAborted();
   const session = snmp.createV3Session(config.host, createUser(config), {
     port: config.port ?? 161,
     transport: isIP(config.host) === 6 ? "udp6" : "udp4",
     timeout: timeoutMs,
     retries,
+    backoff: 2,
     backwardsGetNexts: false,
     reportOidMismatchErrors: true,
   });
-  const warnings: string[] = [];
-  // The library emits decode errors separately from request callbacks.
-  session.on("error", (error) => {
-    const warning = `SNMP response: ${error.message}`;
-    if (!warnings.includes(warning) && warnings.length < 20) warnings.push(warning);
+  let hasAuthenticatedResponse = false;
+  const handleResponse = session.onSimpleGetResponse;
+  session.onSimpleGetResponse = function (request, message) {
+    // net-snmp verifies a digest if present. Require the requested security flags on responses.
+    if (
+      !message.hasAuthentication() ||
+      message.msgSecurityParameters?.msgUserName !== config.username ||
+      (config.securityLevel === "authPriv" && !message.hasPrivacy())
+    ) {
+      request.responseCb(
+        new snmp.ResponseInvalidError(
+          "Unexpected SNMPv3 security level",
+          snmp.ResponseInvalidCode.EAuthFailure,
+        ),
+      );
+      return;
+    }
+    hasAuthenticatedResponse = true;
+    handleResponse.call(this, request, message);
+  };
+  const warnings: DevicePollResult["warnings"] = [];
+  const localAbort = new AbortController();
+  const signal = shutdown ? AbortSignal.any([shutdown, localAbort.signal]) : localAbort.signal;
+  const timeout = new SnmpPollError("poll_timeout", "unreachable");
+  const timer = setTimeout(() => localAbort.abort(timeout), pollTimeoutMs);
+  session.on("error", () => {
+    // Decode errors have no request identifier and may contain sensitive data.
+    if (!warnings.some(({ code, oid }) => code === "response" && !oid))
+      warnings.push({ code: "response" });
   });
-  const deadline = new AbortController();
-  const timer = setTimeout(() => {
-    const error = new Error(`SNMP poll exceeded ${pollTimeoutMs} ms`);
-    warnings.push(error.message);
-    deadline.abort(error);
-    session.cancelRequests(error);
-  }, pollTimeoutMs);
 
   try {
     // Complete SNMPv3 engine discovery before sending concurrent requests.
-    const result = await read(session, Object.values(systemOids), deadline.signal).catch(
-      (error: unknown) => {
-        throw new SnmpPollError(error);
-      },
-    );
-    const sampledAt = new Date();
-    const system = new Map(result.map((value) => [value.oid, value]));
+    const { value, observedAt: sampledAt } = await request<snmp.Varbind[]>(signal, (finish) =>
+      session.get(Object.values(systemOids), finish),
+    ).catch((error: unknown) => {
+      shutdown?.throwIfAborted();
+      const failure = requestFailure(error);
+      if (hasAuthenticatedResponse && failure.code === "response") {
+        warnings.push({ code: failure.code });
+        return { value: [], observedAt: new Date() };
+      }
+      // The pinned client sets this after an engine discovery report, before authentication.
+      if (
+        failure.transportStatus === "unreachable" &&
+        "msgSecurityParameters" in session &&
+        session.msgSecurityParameters
+      )
+        throw new SnmpPollError(failure.code, "reachable", failure.authenticationStatus);
+      throw failure;
+    });
+    const system = new Map(value.map((varbind) => [varbind.oid, varbind]));
     const values = new Map<string, snmp.Varbind>();
-    const collect = (roots: string[]) =>
-      collectSubtrees(session, roots, requestConcurrency, deadline.signal, values, warnings);
-    await collect([hostOids.cpu, hostOids.storage, ...Object.values(interfaceOids)]);
+    const times = new Map<string, Date>();
+    const completed = new Map<string, Date>();
+    const authentication = { status: "authenticated" as AuthenticationStatus };
+    const collect = async (roots: string[]) => {
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(requestConcurrency, roots.length) }, async () => {
+          while (!signal.aborted) {
+            const oid = roots[next++];
+            if (!oid) return;
+            try {
+              const result = await walkSubtree(session, oid, signal, (varbind, at) => {
+                values.set(varbind.oid, varbind);
+                times.set(varbind.oid, at);
+              });
+              if (result === "complete") completed.set(oid, new Date());
+            } catch (error) {
+              if (signal.aborted) return;
+              const failure = requestFailure(error);
+              warnings.push({ code: failure.code, oid });
+              if (failure.authenticationStatus === "failed") {
+                authentication.status = "failed";
+                localAbort.abort(failure);
+              }
+            }
+          }
+        }),
+      );
+    };
+    await collect([...Object.values(interfaceOids), hostOids.cpu, hostOids.storage]);
 
     const fallback: string[] = [];
-    const interfaces = interfaceMetrics(values);
-    const { memory, disks } = storageMetrics(values);
+    let interfaces = interfaceMetrics(values, times);
+    const storage = storageMetrics(values);
     const cpu = cpuPercent(values);
     const sysObjectId = objectId(system.get(systemOids.object));
     if (sysObjectId?.startsWith("1.3.6.1.4.1.9.")) {
       if (cpu === null) fallback.push(hostOids.ciscoCpu);
-      if (!memory) fallback.push(hostOids.ciscoMemory);
+      if (!storage.memory) fallback.push(hostOids.ciscoMemory);
     }
-    const needsIn32 = !interfaces.length || interfaces.some((iface) => iface.inOctets === null);
-    const needsOut32 = !interfaces.length || interfaces.some((iface) => iface.outOctets === null);
+    const interfaceCount = unsignedValue(
+      system.get(systemOids.interfaceCount),
+      snmp.ObjectType.Integer,
+    );
+    const needsIn32 =
+      interfaceCount !== 0n &&
+      (!interfaces.length || interfaces.some((iface) => iface.inOctets === null));
+    const needsOut32 =
+      interfaceCount !== 0n &&
+      (!interfaces.length || interfaces.some((iface) => iface.outOctets === null));
     if (needsIn32) fallback.push(legacyInterfaceOids.in32);
     if (needsOut32) fallback.push(legacyInterfaceOids.out32);
     if (needsIn32 || needsOut32 || interfaces.some((iface) => iface.speedBps === null))
       fallback.push(legacyInterfaceOids.speed);
     await collect(fallback);
+    shutdown?.throwIfAborted();
+    if (signal.reason === timeout) warnings.push({ code: timeout.code });
+    if (fallback.length) interfaces = interfaceMetrics(values, times);
+
+    let inventoryIndexes: number[] | null = null;
+    if (completed.has(interfaceOids.index)) {
+      const indexVarbinds = [...values.values()].filter(({ oid }) =>
+        oid.startsWith(`${interfaceOids.index}.`),
+      );
+      const indexes = indexedRows(indexVarbinds, interfaceOids.index, (varbind) =>
+        unsignedValue(varbind, snmp.ObjectType.Integer),
+      );
+      const valid =
+        indexes.size === indexVarbinds.length &&
+        [...indexes].every(([index, value]) => BigInt(index) === value);
+      if (
+        valid &&
+        (interfaceCount === null ? indexes.size > 0 : BigInt(indexes.size) === interfaceCount) &&
+        interfaces.every(({ index }) => indexes.has(index))
+      ) {
+        inventoryIndexes = [...indexes.keys()];
+      } else if (interfaces.length || (interfaceCount !== null && interfaceCount !== 0n)) {
+        warnings.push({ code: "inventory_inconsistent", oid: interfaceOids.index });
+      }
+    }
+
+    const sysName = textValue(system.get(systemOids.name));
+    const sysDescr = textValue(system.get(systemOids.description));
+    const uptimeTicks = unsignedValue(system.get(systemOids.uptime), snmp.ObjectType.TimeTicks);
+    const hostUptimeTicks = unsignedValue(
+      system.get(systemOids.hostUptime),
+      snmp.ObjectType.TimeTicks,
+    );
+    const cpuPercentValue = cpu ?? cpuPercent(values);
+    const memory = storage.memory ?? ciscoMemory(values);
+    const metricObservedAt: DevicePollResult["metricObservedAt"] = {};
+    if (sysName !== null || sysDescr !== null || uptimeTicks !== null || hostUptimeTicks !== null)
+      metricObservedAt.system = sampledAt;
+    const cpuAt = completed.get(cpu === null ? hostOids.ciscoCpu : hostOids.cpu);
+    if (cpuPercentValue !== null && cpuAt) metricObservedAt.cpu = cpuAt;
+    const memoryAt = completed.get(storage.memory ? hostOids.storage : hostOids.ciscoMemory);
+    if (memory && memoryAt) metricObservedAt.memory = memoryAt;
+    const disksAt = completed.get(hostOids.storage);
+    if (storage.disks.length && disksAt) metricObservedAt.disks = disksAt;
+    for (const iface of interfaces) {
+      for (const at of [iface.inObservedAt, iface.outObservedAt]) {
+        if (at && (!metricObservedAt.traffic || at > metricObservedAt.traffic))
+          metricObservedAt.traffic = at;
+      }
+    }
+    const metricsAvailable = Boolean(
+      Object.keys(metricObservedAt).length ||
+        cpuPercentValue !== null ||
+        memory ||
+        storage.disks.length,
+    );
+    const allAvailable =
+      !warnings.length &&
+      metricObservedAt.system &&
+      metricObservedAt.cpu &&
+      metricObservedAt.memory &&
+      metricObservedAt.disks &&
+      inventoryIndexes !== null &&
+      interfaces.every((iface) => iface.inObservedAt && iface.outObservedAt);
 
     return {
       sampledAt,
-      sysName: textValue(system.get(systemOids.name)),
-      sysDescr: textValue(system.get(systemOids.description)),
-      uptimeTicks: unsignedValue(system.get(systemOids.uptime), snmp.ObjectType.TimeTicks),
-      hostUptimeTicks: unsignedValue(system.get(systemOids.hostUptime), snmp.ObjectType.TimeTicks),
-      cpuPercent: cpu ?? cpuPercent(values),
-      memory: memory ?? ciscoMemory(values),
-      disks,
-      interfaces: fallback.length ? interfaceMetrics(values) : interfaces,
+      sysName,
+      sysDescr,
+      uptimeTicks,
+      hostUptimeTicks,
+      cpuPercent: cpuPercentValue,
+      memory,
+      disks: storage.disks,
+      interfaces,
+      inventoryIndexes,
+      authenticationStatus: authentication.status,
+      metricStatus: allAvailable ? "available" : metricsAvailable ? "partial" : "unavailable",
+      metricObservedAt,
       warnings,
     };
   } finally {
     clearTimeout(timer);
-    session.close();
+    session.cancelRequests(new Error("poll_finished"));
+    await new Promise<void>((resolve) => {
+      session.on("close", resolve);
+      session.close();
+    });
   }
 }

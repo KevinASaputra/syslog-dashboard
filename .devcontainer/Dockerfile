@@ -1,12 +1,8 @@
-FROM oven/bun:debian
+FROM node:24-bookworm-slim
 
-# Config Bun
-ENV PATH="~/.bun/bin:${PATH}"
-RUN ln -s /usr/local/bin/bun /usr/local/bin/node
+COPY --from=oven/bun:1.3.12 /usr/local/bin/bun /usr/local/bin/bun
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
 
-# Update packages
-RUN if [ "debian" == "alpine" ] ; then apk update ; else apt-get update ; fi
-
-# Install Git
-RUN if [ "debian" == "alpine" ] ; then apk add git ; else apt-get install -y git ; fi
-
+USER node

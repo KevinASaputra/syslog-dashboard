@@ -1,16 +1,51 @@
+x-dev-image: &dev-image
+  image: syslog-platform-dev
+  pull_policy: never
+  build:
+    context: .
+    dockerfile: Dockerfile.dev
+
 services:
-  collector:
+  snmp-agent:
+    profiles: [snmp-lab]
     build:
-      context: .
-      dockerfile: Dockerfile.dev
-    image: syslog-platform-dev
+      context: ./infrastructure/snmp-agent
+    environment:
+      SNMP_LAB_USERNAME: ${SNMP_LAB_USERNAME:-}
+      SNMP_LAB_AUTH_PASSPHRASE: ${SNMP_LAB_AUTH_PASSPHRASE:-}
+      SNMP_LAB_PRIV_PASSPHRASE: ${SNMP_LAB_PRIV_PASSPHRASE:-}
+    volumes:
+      - snmp_agent_state:/var/lib/snmp
+    tmpfs:
+      - /run/snmp-lab:mode=0700
+    ports:
+      - target: 161
+        published: "1161"
+        host_ip: 127.0.0.1
+        protocol: udp
+    networks: [syslog_network]
+    healthcheck:
+      test: [CMD, snmp-lab-query, get, udp:127.0.0.1:161, .1.3.6.1.2.1.1.5.0]
+      interval: 5s
+      timeout: 6s
+      retries: 6
+      start_period: 5s
+
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  migrate:
+    <<: *dev-image
+    command: ["bun", "run", "--filter", "@syslog/database", "db:migrate"]
+
+  collector:
+    <<: *dev-image
     container_name: syslog-collector-dev
-    command: bun run --filter @syslog/collector dev
-    env_file:
-      - .env.dev
+    working_dir: /app/apps/collector
+    command: ["bun", "src/index.ts"]
     environment:
       NODE_ENV: development
-      DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
     develop:
       watch:
         - action: sync+restart
@@ -27,18 +62,11 @@ services:
           target: /app/packages/snmp/src
 
   poller:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    image: syslog-platform-dev
-    container_name: syslog-poller-dev
-    command: bun run --filter @syslog/poller dev
-    env_file:
-      - .env.dev
+    <<: *dev-image
+    working_dir: /app/apps/poller
+    command: ["bun", "src/index.ts"]
     environment:
       NODE_ENV: development
-      DATABASE_URL: postgresql://${POSTGRES_USER:-syslog}:${POSTGRES_PASSWORD:-syslog_dev_password}@postgres:5432/${POSTGRES_DB:-syslog}
-      SNMP_CREDENTIAL_KEY: ${SNMP_CREDENTIAL_KEY:?SNMP_CREDENTIAL_KEY is required}
     develop:
       watch:
         - action: sync+restart
@@ -55,17 +83,13 @@ services:
           target: /app/packages/snmp/src
 
   web:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    image: syslog-platform-dev
+    <<: *dev-image
     container_name: syslog-web-dev
-    command: bun run --filter web dev --hostname 0.0.0.0
+    working_dir: /app/apps/web
+    command: ["node", "/app/node_modules/next/dist/bin/next", "dev", "--hostname", "0.0.0.0"]
     environment:
       NODE_ENV: development
       HOSTNAME: 0.0.0.0
-    volumes:
-      - dev_web_next:/app/apps/web/.next
     develop:
       watch:
         - action: sync
@@ -82,4 +106,4 @@ services:
           target: /app/packages/snmp/src
 
 volumes:
-  dev_web_next:
+  snmp_agent_state: {}

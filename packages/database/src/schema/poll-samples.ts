@@ -37,6 +37,13 @@ export const pollSamples = pgTable(
     outOctets: numeric("out_octets", { precision: 30, scale: 0, mode: "bigint" }),
     inCounterBits: smallint("in_counter_bits"),
     outCounterBits: smallint("out_counter_bits"),
+    inCounterObservedAt: timestamp("in_counter_observed_at", { withTimezone: true }),
+    outCounterObservedAt: timestamp("out_counter_observed_at", { withTimezone: true }),
+    interfaceLastChangeTicks: numeric("interface_last_change_ticks", {
+      precision: 10,
+      scale: 0,
+      mode: "bigint",
+    }),
     counterDiscontinuityTicks: numeric("counter_discontinuity_ticks", {
       precision: 10,
       scale: 0,
@@ -54,6 +61,7 @@ export const pollSamples = pgTable(
   },
   (table) => [
     index("poll_samples_device_time_idx").on(table.deviceId, table.sampledAt),
+    index("poll_samples_retention_idx").on(table.sampledAt, table.id),
     index("poll_samples_interface_time_idx").on(table.interfaceId, table.sampledAt),
     index("poll_samples_system_time_idx")
       .on(table.deviceId, table.sampledAt)
