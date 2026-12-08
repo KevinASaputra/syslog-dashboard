@@ -21,7 +21,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "drizzle-orm": "0.45.1",
+    "@syslog/core": "workspace:*",
+    "drizzle-orm": "0.45.2",
     "pg": "8.16.3"
   },
   "devDependencies": {

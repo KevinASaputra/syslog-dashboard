@@ -1,4 +1,4 @@
-# Lab SNMPv3 di Docker untuk Windows 11
+# Lab SNMPv2c dan SNMPv3 di Docker untuk Windows 11
 
 Lab Phase 4 menjalankan `snmpd` dan utilitas Net-SNMP di image Debian 13. Poller Docker
 menghubungi `snmp-agent:161` melalui jaringan Compose. Windows dapat menghubungi
@@ -22,16 +22,22 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $labScript -Action Up
 ```
 
 `Init` membuat `.env.snmp-lab` dengan kata sandi database dan admin, dua passphrase
-SNMP, dan kunci enkripsi aplikasi yang dihasilkan secara acak. Jalankan sekali per
-lab. `Up` membangun stack, menjalankan migrasi Drizzle hingga `0006_history_indexes`,
-dan menunggu health check autentikasi agen. Web tersedia di
+SNMPv3, community SNMPv2c read-only, dan kunci enkripsi aplikasi yang dihasilkan
+secara acak. Jalankan `Init` lagi dengan file yang sama untuk menambahkan community
+ke lab yang dibuat sebelum SNMPv2c tersedia. Kredensial yang sudah tersimpan tetap
+digunakan. `Up` membangun stack, menjalankan migrasi Drizzle yang tersedia,
+dan menunggu health check SNMPv2c dan SNMPv3. Web tersedia di
 `http://127.0.0.1:13000/login`. Jika port web sudah terpakai, tentukan `-WebPort` saat
 menjalankan `Init`.
 
-Simpan file env dan volume lab di lingkungan pengembangan. Pengguna yang memiliki
-akses administrator Docker dapat membaca environment container. Gunakan
-`docker compose config --quiet` untuk validasi konfigurasi tanpa mencetak passphrase.
-Pertahankan file env yang sama untuk proyek lab yang sama.
+Simpan file env yang diabaikan Git dan volume lab di lingkungan pengembangan.
+`SNMP_LAB_COMMUNITY` menerima 16–64 huruf ASCII, angka, garis bawah, atau tanda
+hubung. Compose memasangnya sebagai secret runtime khusus agen di
+`/run/secrets/snmp_lab_community`. Konfigurasi klien dan agen yang memakai community
+berada di tmpfs dengan izin terbatas. Gunakan `docker compose config --quiet` untuk
+validasi konfigurasi tanpa mencetak passphrase. Gunakan file env yang sama untuk
+proyek lab yang sama. SNMPv2c mengirim community tanpa enkripsi, sehingga port agen
+di host hanya diikat ke loopback dan akses di Docker memakai jaringan lab.
 
 ## Jalankan smoke test
 
@@ -42,12 +48,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $labScript -Action Smoke
 Tes mengirim form login dan registrasi web yang sebenarnya, memakai cookie sesi,
 dan memeriksa HTML halaman detail perangkat. Jika fixture sudah ada, tes memverifikasi
 datanya dan memakai kembali fixture yang sama. Tes juga menjalankan `snmpget`,
-`snmpwalk`, dan pemeriksaan penolakan operasi tulis. Pemeriksaan PostgreSQL memvalidasi
-ciphertext, hasil dekripsi, status poller, sampel uptime, interface, dan counter 64-bit.
-Skenario kegagalan mencakup passphrase salah dan agen offline. Pembuatan ulang agent
+`snmpwalk`, dan pemeriksaan penolakan operasi tulis untuk kedua protokol. SNMPv1
+harus diabaikan agen. Pemeriksaan PostgreSQL memvalidasi ciphertext, hasil dekripsi,
+status poller, sampel uptime, interface, dan counter 64-bit. Skenario kegagalan
+mencakup community salah, passphrase salah, dan agen offline. Pembuatan ulang agent
 memverifikasi ID engine yang sama, kenaikan jumlah boot, dan pemulihan polling.
 
-Tambahkan `-VerifyWindowsEndpoint` untuk uji autentikasi UDP dari Windows, jika Bun
+Tambahkan `-VerifyWindowsEndpoint` untuk menguji kedua protokol melalui UDP dari Windows, jika Bun
 dan dependensi workspace sudah tersedia.
 
 ```powershell
@@ -73,9 +80,11 @@ $labCompose = @(
 docker @labCompose ps --all
 docker @labCompose logs migrate
 docker @labCompose port --protocol udp snmp-agent 161
-docker @labCompose exec -T snmp-agent snmp-lab-query get udp:snmp-agent:161 .1.3.6.1.2.1.1.5.0 .1.3.6.1.2.1.1.1.0 .1.3.6.1.2.1.1.3.0
-docker @labCompose exec -T snmp-agent snmp-lab-query walk udp:snmp-agent:161 .1.3.6.1.2.1.2.2.1
-docker @labCompose exec -T snmp-agent snmp-lab-query walk udp:snmp-agent:161 .1.3.6.1.2.1.31.1.1.1
+docker @labCompose exec -T snmp-agent snmp-lab-query health
+foreach ($protocol in @('v2c', 'v3')) {
+  docker @labCompose exec -T snmp-agent snmp-lab-query $protocol get udp:snmp-agent:161 .1.3.6.1.2.1.1.5.0 .1.3.6.1.2.1.1.1.0 .1.3.6.1.2.1.1.3.0
+  docker @labCompose exec -T snmp-agent snmp-lab-query $protocol walk udp:snmp-agent:161 .1.3.6.1.2.1.31.1.1.1
+}
 ```
 
 Jika smoke test sudah berjalan, login memakai `SNMP_LAB_ADMIN_USERNAME` dan
@@ -89,21 +98,20 @@ Start-Process 'http://127.0.0.1:13000/login'
 
 Buka **Devices → Register a device** dan isi form berikut.
 
-| Kolom | Nilai |
-| --- | --- |
-| Device name | `SNMP Lab Agent` |
-| IP address | `192.0.2.161` sebagai identitas inventaris fixture |
-| Device type | Linux server |
-| Polling interval | `15` detik |
-| Enable SNMPv3 polling | Aktif |
-| SNMP host | `snmp-agent` |
-| SNMP UDP port | `161` |
-| Security username | `SNMP_LAB_USERNAME` |
-| Security level | Authentication + privacy |
-| Authentication protocol | SHA-256 |
-| Authentication secret | `SNMP_LAB_AUTH_PASSPHRASE` |
-| Privacy protocol | AES |
-| Privacy secret | `SNMP_LAB_PRIV_PASSPHRASE` |
+| Kolom | SNMPv2c | SNMPv3 |
+| --- | --- | --- |
+| Device name | `SNMPv2c Lab Agent` | `SNMP Lab Agent` |
+| IP address (identitas inventaris) | `192.0.2.163` | `192.0.2.161` |
+| Device type | Linux server | Linux server |
+| Polling interval | `15` detik | `15` detik |
+| Enable SNMP polling | Aktif | Aktif |
+| SNMP host | `snmp-agent` | `snmp-agent` |
+| SNMP UDP port | `161` | `161` |
+| Community string | `SNMP_LAB_COMMUNITY` dari file env, dengan konfirmasi read-only | — |
+| Security username | — | `SNMP_LAB_USERNAME` |
+| Security level | — | Authentication + privacy |
+| Authentication protocol dan secret | — | SHA-256 dan `SNMP_LAB_AUTH_PASSPHRASE` |
+| Privacy protocol dan secret | — | AES dan `SNMP_LAB_PRIV_PASSPHRASE` |
 
 IP inventaris merupakan alamat dokumentasi. Poller memakai **SNMP host** dan
 **SNMP UDP port** ketika kolom tersebut diisi. Perangkat yang sudah terdaftar
@@ -119,17 +127,18 @@ atau kredensial.
 
 ```powershell
 $sql = @'
-SELECT name, snmp_host, snmp_port, status, snmp_transport_status,
+SELECT name, snmp_version, snmp_host, snmp_port, status, snmp_transport_status,
        snmp_authentication_status, snmp_metric_status, poll_failure_code,
+       snmp_community_encrypted LIKE 'v1.%' AS community_encrypted,
        snmp_auth_secret_encrypted LIKE 'v1.%' AS auth_encrypted,
        snmp_privacy_secret_encrypted LIKE 'v1.%' AS privacy_encrypted
-FROM devices WHERE ip_address IN ('192.0.2.161', '192.0.2.162');
+FROM devices WHERE ip_address IN ('192.0.2.161', '192.0.2.162', '192.0.2.163', '192.0.2.164');
 
 SELECT i.name, s.sampled_at, s.in_counter_bits, s.out_counter_bits,
        s.in_octets, s.out_octets
 FROM poll_samples s JOIN interfaces i ON i.id = s.interface_id
 JOIN devices d ON d.id = s.device_id
-WHERE d.ip_address = '192.0.2.161'
+WHERE d.ip_address IN ('192.0.2.161', '192.0.2.163')
 ORDER BY s.sampled_at DESC LIMIT 8;
 '@
 docker @labCompose exec -T postgres psql -U phase4lab -d phase4lab -v ON_ERROR_STOP=1 -c $sql
@@ -145,7 +154,8 @@ docker @labCompose up -d --force-recreate --wait snmp-agent
 docker @labCompose logs --tail 40 poller
 ```
 
-Passphrase yang salah biasanya ditolak tanpa balasan autentikasi. Bila engine
+Community salah biasanya menghasilkan timeout dengan status autentikasi `not_applicable`.
+Passphrase SNMPv3 yang salah biasanya ditolak tanpa balasan autentikasi. Bila engine
 sempat menjawab discovery, hasil dapat berupa transport `reachable` dan
 autentikasi `unknown` karena timeout. Penolakan autentikasi eksplisit menghasilkan
 `failed`. Skenario offline menghasilkan transport `unreachable`.

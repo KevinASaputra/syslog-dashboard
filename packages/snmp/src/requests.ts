@@ -11,7 +11,7 @@ export type PollFailure =
   | "inventory_inconsistent";
 
 export type TransportStatus = "unknown" | "reachable" | "unreachable";
-export type AuthenticationStatus = "unknown" | "authenticated" | "failed";
+export type AuthenticationStatus = "unknown" | "authenticated" | "failed" | "not_applicable";
 export type MetricStatus = "unknown" | "available" | "partial" | "unavailable";
 
 export class SnmpPollError extends Error {
@@ -25,25 +25,43 @@ export class SnmpPollError extends Error {
   }
 }
 
-export function requestFailure(error: unknown): SnmpPollError {
-  if (error instanceof SnmpPollError) return error;
+export function requestFailure(error: unknown, version: "v2c" | "v3"): SnmpPollError {
+  const unverified = version === "v2c" ? "not_applicable" : "unknown";
+  if (error instanceof SnmpPollError)
+    return version === "v2c"
+      ? new SnmpPollError(error.code, error.transportStatus, unverified)
+      : error;
   if (error instanceof snmp.ResponseInvalidError) {
     if (
-      error.code === snmp.ResponseInvalidCode.EAuthFailure ||
-      error.code === snmp.ResponseInvalidCode.ECouldNotDecrypt
+      version === "v2c" &&
+      (error.code === snmp.ResponseInvalidCode.ECommunityNoMatch ||
+        error.code === snmp.ResponseInvalidCode.EVersionNoMatch ||
+        error.code === snmp.ResponseInvalidCode.EUnknownPduType)
+    ) {
+      // A matching request ID alone does not confirm a valid agent response.
+      return new SnmpPollError("response", "unknown", unverified);
+    }
+    if (
+      version === "v3" &&
+      (error.code === snmp.ResponseInvalidCode.EAuthFailure ||
+        error.code === snmp.ResponseInvalidCode.ECouldNotDecrypt)
     ) {
       // The library also maps SNMP engine/time synchronization reports to EAuthFailure.
       const synchronization =
         error.message === "Not In Time Window" || error.message === "Unknown Engine ID";
       if (!synchronization) return new SnmpPollError("authentication", "reachable", "failed");
     }
-    return new SnmpPollError("response", "reachable");
+    return new SnmpPollError("response", "reachable", unverified);
   }
   if (error instanceof snmp.RequestFailedError)
-    return new SnmpPollError("response", "reachable", "authenticated");
+    return new SnmpPollError(
+      "response",
+      "reachable",
+      version === "v3" ? "authenticated" : "not_applicable",
+    );
   if (error instanceof Error && error.name === "RequestTimedOutError")
-    return new SnmpPollError("request_timeout", "unreachable");
-  return new SnmpPollError("network", "unreachable");
+    return new SnmpPollError("request_timeout", "unreachable", unverified);
+  return new SnmpPollError("network", "unreachable", unverified);
 }
 
 export function request<T>(

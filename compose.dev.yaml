@@ -14,6 +14,11 @@ services:
       SNMP_LAB_USERNAME: ${SNMP_LAB_USERNAME:-}
       SNMP_LAB_AUTH_PASSPHRASE: ${SNMP_LAB_AUTH_PASSPHRASE:-}
       SNMP_LAB_PRIV_PASSPHRASE: ${SNMP_LAB_PRIV_PASSPHRASE:-}
+    secrets:
+      - source: snmp_lab_community
+        uid: "0"
+        gid: "0"
+        mode: 0400
     volumes:
       - snmp_agent_state:/var/lib/snmp
     tmpfs:
@@ -25,7 +30,7 @@ services:
         protocol: udp
     networks: [syslog_network]
     healthcheck:
-      test: [CMD, snmp-lab-query, get, udp:127.0.0.1:161, .1.3.6.1.2.1.1.5.0]
+      test: [CMD, snmp-lab-query, health]
       interval: 5s
       timeout: 6s
       retries: 6
@@ -107,3 +112,7 @@ services:
 
 volumes:
   snmp_agent_state: {}
+
+secrets:
+  snmp_lab_community:
+    environment: SNMP_LAB_COMMUNITY

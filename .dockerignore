@@ -25,6 +25,8 @@ coverage
 .env.*
 **/.env
 **/.env.*
+.secrets
+**/.secrets
 
 *.log
 

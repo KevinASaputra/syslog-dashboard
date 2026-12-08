@@ -1,5 +1,55 @@
 # Laporan verifikasi akhir syslog-dashboard
 
+## Resolusi penghambat rilis, 6 Desember 2026 WIB
+
+**Keputusan rilis tetap NO-GO untuk target produksi.** Tujuh advisori lockfile ditutup dengan pembaruan dependensi. Rotasi kredensial historis, verifikasi infrastruktur produksi, dan uji pilot perangkat JAPFA masih memerlukan tindakan dan otorisasi administrator. [Audit keamanan dan prosedur admin](SECURITY_REPORT.md)
+
+| Pemeriksaan baru | Hasil aktual |
+| --- | --- |
+| Audit registry | Awal 7, akhir 0, exit `0`, tanpa pengecualian audit. |
+| Suite workspace | 77 lulus, 0 gagal, 0 dilewati pada 22 file. Termasuk integrasi rotasi dan regresi migrasi, SNMPv2c/v3, lease, serta Syslog. |
+| Rotasi dengan PostgreSQL terisolasi | Dry-run, penolakan key invalid atau identik, penolakan target database salah, rollback saat penulisan kedua sengaja gagal, re-enkripsi tiga kolom, dekripsi dengan kunci baru, dan rotasi balik lulus. Output diuji agar bebas nilai kunci dan plaintext. |
+| Chrome headless | Halaman perangkat hilang menampilkan pesan dan tautan kembali dengan HTTP `404`. Indikator **Loading devices…** tampil saat query daftar perangkat sengaja ditahan dan navigasi selesai setelah lock dilepas. |
+| Pemeriksaan statis | Typecheck enam workspace dan Biome lulus. Tiga peringatan CSS reduced-motion tetap tercatat. |
+| Compose dan build | Konfigurasi produksi dan development lulus. Empat target Dockerfile produksi lulus build dengan output cache lokal. Build lab memakai lockfile yang diperbarui dan migrasi selesai normal. Drizzle Kit juga melaporkan skema sesuai snapshot. |
+| Regresi SNMP Docker | 30 pemeriksaan lulus. Kedua versi memverifikasi kredensial, Counter64 dan bandwidth, penolakan kredensial keliru, pemulihan agen, dan probe UDP Windows. Rumus bandwidth cocok untuk 83 sampel tersimpan per protokol. |
+
+Angka di bagian ini merupakan run regresi baru. Bagian sebelumnya mempertahankan hitungan masing-masing sebagai catatan historis.
+
+## Verifikasi migrasi SNMPv2c, 5 Desember 2026 WIB
+
+**Keputusan rilis tetap NO-GO.** Fitur SNMPv2c dan kompatibilitas SNMPv3 diverifikasi di lab. Audit lockfile kembali melaporkan tujuh advisori. Entri kredensial historis tetap berada di riwayat Git. Status ini berlaku untuk kandidat rilis dari workspace saat ini. [Panduan migrasi](SNMP_PROTOCOL_MIGRATION.md)
+
+### Perbandingan dengan laporan 104 tes
+
+Run 1–2 Desember mencatat 104 skenario dijalankan, 102 lulus, 2 gagal, dan 2 dilewati di luar jumlah eksekusi. Run ini menambah cakupan SNMPv2c dan mengulang regresi yang berkaitan dengan perubahan protokol, sehingga jumlah kedua run tidak bisa dibandingkan sebagai pengulangan skenario satu per satu.
+
+| Kelompok | Baseline 1–2 Desember | Verifikasi migrasi |
+| --- | --- | --- |
+| Unit dan integrasi workspace | 63 lulus, 20 file | 76 lulus, 0 gagal, 0 dilewati, 21 file. PostgreSQL loopback dipakai untuk tes integrasi database dan lease. |
+| Smoke SNMP Docker | 13 pemeriksaan SNMPv3 lulus | 30 pemeriksaan `PASS` di skrip PowerShell untuk SNMPv2c dan SNMPv3. |
+| Syslog E2E | 7 skenario lulus | 4 pemeriksaan lulus. RFC 3164, RFC 5424 dengan MSGID dan structured data, satu datagram rusak, serta burst 100 pesan. Seluruh 103 datagram tersimpan. |
+| Pemulihan dan lease di Docker | 6 skenario lulus | 2 pemeriksaan lease lintas worker lulus. Kedua protokol pulih setelah agen dibuat ulang pada smoke test. |
+| Chrome headless | 11 lulus, 2 gagal, 2 dilewati | 11 pemeriksaan terfokus lulus setelah memperbaiki harness. |
+| **Total run** | **104 dijalankan, 102 lulus, 2 gagal, 2 dilewati** | **123 dijalankan, 123 lulus, 0 gagal pada hasil akhir** |
+
+Docker memakai proyek terisolasi `syslog-snmp-v2c-check`. Smoke test menggunakan kembali fixture terdaftar. Kedua versi mengambil informasi sistem, uptime, antarmuka, dan Counter64. Perhitungan laju masuk dan keluar cocok dengan delta counter dan selang observasi pada 16 sampel PostgreSQL per protokol. Dua worker menghasilkan dua sampel sistem unik per protokol dalam jendela pengamatan, dengan jarak minimum 15,054 detik pada interval 15 detik. Engine ID SNMPv3 bertahan dan boot counter naik dari 4 ke 5. Probe UDP Windows `127.0.0.1:1161` lulus untuk keduanya. HTTP dashboard diuji dari dalam Docker karena port HTTP yang diterbitkan ke Windows sebelumnya mengembalikan respons kosong.
+
+Uji regresi baru mencakup batas waktu polling SNMPv2c, counter yang timeout setelah skalarnya berhasil, respons yang hanya berisi topologi, dan pembedaan PDU yang diterima dari balasan versi atau community yang tidak sesuai. Community salah menghasilkan `request_timeout` dan autentikasi `not_applicable`. Pengujian migrasi memakai data lama dengan ciphertext SNMPv3 dan memastikan data perangkat, interface, riwayat Counter64, serta Syslog tetap tersedia. Uji role memastikan web dapat membaca status keberadaan kredensial melalui view tanpa dapat membaca ciphertext.
+
+Chrome berjalan dengan profil dan PostgreSQL sintetis terpisah. Pengujian mencakup redirect pengguna anonim, login operator, pilihan default SNMPv2c, penggantian kolom saat memilih SNMPv3, penolakan kolom wajib yang kosong pada kedua protokol, registrasi SNMPv2c, serta detail dengan uptime, interface, dan counter `9007199254740993` yang presisi. Edit mempertahankan ciphertext yang sama. Kolom community tampil sebagai password kosong dan HTML detail tidak memuat community atau ciphertext. Percobaan awal browser terkendala server uji yang masih memegang lock dan harness yang menekan tombol tampilkan sandi. Run ulang menyelesaikan 11 pemeriksaan. Next.js development masih mencatat peringatan atribut smooth scrolling.
+
+### Pemeriksaan rilis dan batas cakupan
+
+- Verifikasi ulang 6 Desember 2026 WIB memakai database PostgreSQL sintetis yang baru. Migrasi berhasil, 76 tes workspace lulus, enam workspace lulus typecheck, dan validasi Compose lulus. Hasil ulangan ini sudah tercakup dalam jumlah skenario yang dilaporkan.
+- `bun audit --json` keluar `1` dengan 1 kritis (`shell-quote`), 3 tinggi (`drizzle-orm`, `nanoid`, `source-map-js`), dan 3 sedang (`baseline-browser-mapping`, `esbuild`, `postcss`). Hasil sama jumlah dan paketnya dengan baseline. [Advisori shell-quote](https://github.com/advisories/GHSA-pqg4-j6r4-53mv) · [Advisori Drizzle ORM](https://github.com/advisories/GHSA-gpj5-g38j-94v9)
+- Typecheck workspace, Biome, dan `git diff --check` lulus. Biome tetap mencatat tiga peringatan CSS reduced-motion. Pemeriksaan ini dan audit dicatat di luar jumlah skenario fungsional.
+- Compose produksi, development tanpa profil, dan overlay lab lulus validasi. Build development memakai kembali cache dan menjalankan migrasi sampai `0008`. Data uji tetap di database lab.
+- Skenario historis yang tidak dijalankan ulang mencakup perangkat fisik, build bersih produksi, HTTPS reverse proxy produksi, backup/restore, restart PostgreSQL saat menelan log, benchmark Syslog 1.000 dan 12.000 pesan, indikator loading, tampilan 404, dan penghapusan perangkat. Hasil lama tersedia di bawah. Uji edit sudah tersedia pada versi ini.
+- Cuplikan Docker dengan dua poller memakai sekitar 432,84 MiB RAM. Web 303,2 MiB, PostgreSQL 29,43 MiB, collector 13,36 MiB, dua poller 41,41 dan 40,28 MiB, serta agen 5,16 MiB. Pengukuran sesaat pada lab ini bukan pengukuran kapasitas produksi.
+
+## Baseline verifikasi 1–2 Desember 2026
+
 **Keputusan rilis: NO-GO.** Build bersih, migrasi, dan alur inti bekerja di lab. Kredensial lama masih terdapat dalam riwayat Git. Audit lockfile menemukan tujuh advisori. Uji browser masih menemukan layar kosong pada rute perangkat yang mengembalikan `404` dan tidak adanya indikator loading saat navigasi lambat. Aksi edit serta hapus perangkat belum ditemukan di checkout yang diuji.
 
 Verifikasi berlangsung pada 1–2 Desember 2026 WIB di Windows 11. Docker Engine `29.6.1` berjalan dalam mode Linux/amd64 dengan Compose `5.3.0`. Suite akhir memakai Bun `1.3.14` dan PostgreSQL `17.12` di container tmpfs terpisah. E2E memakai stack `syslog-snmp-final-verify` dengan database lab, agen Net-SNMP, dan perangkat sintetis. Verifikasi aplikasi memakai Chrome headless. Pengujian mencakup build image produksi dan satu smoke test web mode produksi yang menggunakan database lab.

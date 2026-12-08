@@ -13,11 +13,11 @@ import {
   SecurityLevel,
   type User,
 } from "net-snmp";
-import { pollDevice, type SnmpDeviceConfig } from "./client.ts";
+import { pollDevice, type SnmpDeviceConfig, type SnmpV3DeviceConfig } from "./client.ts";
 import { hostOids, interfaceOids } from "./metrics.ts";
 
 interface Agent {
-  getAuthorizer(): { addUser(user: User): void };
+  getAuthorizer(): { addUser(user: User): void; addCommunity(community: string): void };
   getMib(): {
     setScalarValue(name: string, value: string | number): void;
     addTableRow(name: string, row: (number | string | Buffer)[]): void;
@@ -37,6 +37,7 @@ const { createAgent } = createRequire(import.meta.url)("net-snmp") as {
 const host = "127.0.0.1";
 const authKey = "poller-test-auth";
 const privacyKey = "poller-test-privacy";
+const readOnlyCommunity = "poller-v2c-test";
 
 async function listen(socket: Socket): Promise<number> {
   socket.bind(0, host);
@@ -46,7 +47,7 @@ async function listen(socket: Socket): Promise<number> {
 
 async function startAgent(
   t: TestContext,
-  { hangCounters = false, rejectScalars = false } = {},
+  { hangCounters = false, rejectScalars = false, topologyOnly = false } = {},
 ): Promise<number> {
   const reserved = createSocket("udp4");
   const port = await listen(reserved);
@@ -66,6 +67,7 @@ async function startAgent(
     };
   }
   t.after(() => new Promise<void>((resolve) => agent.close(resolve)));
+  agent.getAuthorizer().addCommunity(readOnlyCommunity);
   agent.getAuthorizer().addUser({
     name: "auth-user",
     authProtocol: AuthProtocols.sha256,
@@ -87,6 +89,7 @@ async function startAgent(
     ["sysUpTime", "1.3.6.1.2.1.1.3", ObjectType.TimeTicks, 6000],
     ["ifNumber", "1.3.6.1.2.1.2.1", ObjectType.Integer, 1],
   ] as const) {
+    if (topologyOnly && name !== "ifNumber") continue;
     agent.registerProvider({
       name,
       oid,
@@ -136,11 +139,16 @@ async function startAgent(
     [
       [1, "ifIndex", ObjectType.Integer],
       [2, "ifDescr", ObjectType.OctetString],
+      [7, "ifAdminStatus", ObjectType.Integer],
       [8, "ifOperStatus", ObjectType.Integer],
       [9, "ifLastChange", ObjectType.TimeTicks],
     ],
-    [4, "uplink", 1, 100],
+    [4, "uplink", 1, 1, 100],
   );
+  if (topologyOnly) {
+    await listening;
+    return port;
+  }
   registerTable(
     "ifXTable",
     "1.3.6.1.2.1.31.1.1.1",
@@ -187,7 +195,7 @@ async function startAgent(
   return port;
 }
 
-function config(port: number): SnmpDeviceConfig {
+function config(port: number): SnmpV3DeviceConfig {
   return {
     host,
     port,
@@ -197,6 +205,95 @@ function config(port: number): SnmpDeviceConfig {
     authProtocol: "sha256",
   };
 }
+
+test("polls an SNMPv2c agent for system, interface and exact Counter64 data", async (t) => {
+  const port = await startAgent(t);
+  const data = await pollDevice({ host, port, version: "v2c", community: readOnlyCommunity });
+  assert.equal(data.authenticationStatus, "not_applicable");
+  assert.equal(data.sysName, "test-router");
+  assert.equal(data.uptimeTicks, 6000n);
+  assert.equal(data.metricStatus, "available");
+  assert.equal(data.cpuPercent, 17);
+  assert.deepEqual(data.inventoryIndexes, [4]);
+  const [uplink] = data.interfaces;
+  assert.ok(uplink);
+  assert.equal(uplink.adminStatus, 1);
+  assert.equal(uplink.operStatus, 1);
+  assert.equal(uplink.inOctets, 9_007_199_254_740_993n);
+  assert.equal(uplink.outOctets, 9_007_199_254_740_994n);
+  assert.ok(uplink.inObservedAt instanceof Date);
+  assert.ok(uplink.outObservedAt instanceof Date);
+  assert.deepEqual(data.warnings, []);
+});
+
+test("classifies a silently rejected SNMPv2c community as a timeout", async (t) => {
+  const port = await startAgent(t);
+  await assert.rejects(
+    pollDevice(
+      { host, port, version: "v2c", community: "unregistered-community" },
+      { timeoutMs: 100, retries: 0 },
+    ),
+    {
+      code: "request_timeout",
+      transportStatus: "unreachable",
+      authenticationStatus: "not_applicable",
+      message: "request_timeout",
+    },
+  );
+});
+
+test("retains SNMPv2c metrics when the agent rejects the scalar GET", async (t) => {
+  const port = await startAgent(t, { rejectScalars: true });
+  const data = await pollDevice({ host, port, version: "v2c", community: readOnlyCommunity });
+  assert.equal(data.authenticationStatus, "not_applicable");
+  assert.equal(data.metricStatus, "partial");
+  assert.deepEqual(data.warnings, [{ code: "response" }]);
+  assert.equal(data.sysName, null);
+  assert.equal(data.cpuPercent, 17);
+  assert.deepEqual(data.inventoryIndexes, [4]);
+});
+
+test("a silent SNMPv2c endpoint reaches the poll deadline without inferring authentication failure", async (t) => {
+  const socket = createSocket("udp4");
+  const port = await listen(socket);
+  t.after(() => new Promise<void>((resolve) => socket.close(resolve)));
+  await assert.rejects(
+    pollDevice(
+      { host, port, version: "v2c", community: readOnlyCommunity },
+      { timeoutMs: 1000, pollTimeoutMs: 50 },
+    ),
+    {
+      code: "poll_timeout",
+      transportStatus: "unreachable",
+      authenticationStatus: "not_applicable",
+    },
+  );
+});
+
+test("SNMPv2c keeps valid scalars and interface state when counter requests time out", async (t) => {
+  const port = await startAgent(t, { hangCounters: true });
+  const data = await pollDevice(
+    { host, port, version: "v2c", community: readOnlyCommunity },
+    { timeoutMs: 100, retries: 0, pollTimeoutMs: 600 },
+  );
+  assert.equal(data.authenticationStatus, "not_applicable");
+  assert.equal(data.metricStatus, "partial");
+  assert.equal(data.uptimeTicks, 6000n);
+  assert.equal(data.interfaces[0]?.operStatus, 1);
+  assert.equal(data.interfaces[0]?.inOctets, null);
+  assert.ok(data.warnings.some(({ code }) => code === "request_timeout"));
+});
+
+test("SNMPv2c reports a topology-only response as partial data", async (t) => {
+  const port = await startAgent(t, { topologyOnly: true });
+  const data = await pollDevice({ host, port, version: "v2c", community: readOnlyCommunity });
+  assert.equal(data.metricStatus, "partial");
+  assert.equal(data.sysName, null);
+  assert.equal(data.cpuPercent, null);
+  assert.deepEqual(data.inventoryIndexes, [4]);
+  assert.equal(data.interfaces[0]?.adminStatus, 1);
+  assert.equal(data.interfaces[0]?.inOctets, null);
+});
 
 test("polls an SNMPv3 agent in authNoPriv and authPriv and preserves Counter64", async (t) => {
   const port = await startAgent(t);

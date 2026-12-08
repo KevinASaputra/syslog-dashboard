@@ -1,7 +1,9 @@
+import { can } from "@syslog/core/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Reveal } from "@/components/ui/reveal";
 import { getDeviceDetails } from "@/features/devices/queries";
+import { isDeviceId } from "@/features/devices/settings";
 import { requirePermission } from "@/lib/auth/require-permission";
 
 const timestamp = new Intl.DateTimeFormat("en-GB", {
@@ -62,9 +64,9 @@ function interfaceStatus(up: boolean | null): string {
 }
 
 export default async function DeviceDetailsPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePermission("devices:read");
+  const user = await requirePermission("devices:read");
   const { id } = await params;
-  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) notFound();
+  if (!isDeviceId(id)) notFound();
   const { device, interfaces, system, events } = await getDeviceDetails(id);
   if (!device) notFound();
   const latest = system[0];
@@ -82,7 +84,17 @@ export default async function DeviceDetailsPage({ params }: { params: Promise<{ 
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#71875d]">
             Device details
           </p>
-          <h1 className="mt-2 text-3xl font-semibold text-[#20251e]">{device.name}</h1>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-3xl font-semibold text-[#20251e]">{device.name}</h1>
+            {can(user.role, "devices:write") ? (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-full border border-[#d8d9cf] px-5 text-sm font-medium text-[#52574d] transition hover:bg-[#e9e9df] focus-visible:outline-2 focus-visible:outline-[#71875d]"
+                href={`/dashboard/devices/${id}/edit`}
+              >
+                Edit device
+              </Link>
+            ) : null}
+          </div>
           <p className="mt-2 font-mono text-sm text-[#6e7268]">
             {device.ip_address}
             {device.hostname ? ` · ${device.hostname}` : ""}
@@ -97,7 +109,7 @@ export default async function DeviceDetailsPage({ params }: { params: Promise<{ 
       <section aria-label="Device status" className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           [
-            "SNMP status",
+            device.snmp_version === "v2c" ? "SNMPv2c status" : "SNMPv3 status",
             device.snmp_enabled ? (reachabilityLabels[device.status] ?? "Unknown") : "Disabled",
           ],
           ["Type", device.device_type.replaceAll("_", " ")],

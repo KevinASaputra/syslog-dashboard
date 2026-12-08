@@ -37,6 +37,8 @@ function deviceConfig(device: PollableDevice, key: Buffer): SnmpDeviceConfig {
   const {
     snmp_host,
     snmp_port,
+    snmp_version,
+    snmp_community_encrypted,
     snmp_username,
     snmp_security_level,
     snmp_auth_protocol,
@@ -44,12 +46,27 @@ function deviceConfig(device: PollableDevice, key: Buffer): SnmpDeviceConfig {
     snmp_privacy_protocol,
     snmp_privacy_secret_encrypted,
   } = device;
-  if (!snmp_username || !snmp_security_level || !snmp_auth_protocol || !snmp_auth_secret_encrypted)
-    throw new SnmpPollError("configuration");
+  const endpoint = { host: snmp_host, port: snmp_port };
   try {
+    if (snmp_version === "v2c") {
+      if (!snmp_community_encrypted) throw new SnmpPollError("configuration");
+      return {
+        ...endpoint,
+        version: "v2c",
+        community: decryptSecret(snmp_community_encrypted, key),
+      };
+    }
+    if (
+      snmp_version !== "v3" ||
+      !snmp_username ||
+      !snmp_security_level ||
+      !snmp_auth_protocol ||
+      !snmp_auth_secret_encrypted
+    )
+      throw new SnmpPollError("configuration");
     return {
-      host: snmp_host,
-      port: snmp_port,
+      ...endpoint,
+      version: "v3",
       username: snmp_username,
       securityLevel: snmp_security_level,
       authProtocol: snmp_auth_protocol,
@@ -62,7 +79,11 @@ function deviceConfig(device: PollableDevice, key: Buffer): SnmpDeviceConfig {
         : {}),
     };
   } catch {
-    throw new SnmpPollError("configuration");
+    throw new SnmpPollError(
+      "configuration",
+      "unknown",
+      snmp_version === "v2c" ? "not_applicable" : "unknown",
+    );
   }
 }
 

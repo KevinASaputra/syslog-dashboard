@@ -1,8 +1,20 @@
 #!/bin/sh
 set -eu
 
+version=v3
+case "${1:-}" in
+    v2c|v3) version=$1; shift ;;
+esac
+
 case "${1:-}" in
     get|walk|set) operation=$1; shift ;;
+    health)
+        for protocol in v2c v3; do
+            SNMPCONFPATH="/run/snmp-lab/client/$protocol" snmpget -m '' -t 1 -r 0 \
+                udp:127.0.0.1:161 .1.3.6.1.2.1.1.5.0 >/dev/null
+        done
+        exit 0
+        ;;
     state)
         state=/var/lib/snmp/snmpd.conf
         test "$(stat -c %a /var/lib/snmp)" = 700
@@ -12,8 +24,8 @@ case "${1:-}" in
         ! grep -q '^createUser ' "$state"
         exit $?
         ;;
-    *) echo "Usage: snmp-lab-query get|walk|set [options] target OID ..." >&2; exit 2 ;;
+    *) echo "Usage: snmp-lab-query [v2c|v3] get|walk|set [options] target OID ..." >&2; exit 2 ;;
 esac
 
-export SNMPCONFPATH=/run/snmp-lab/client
+export SNMPCONFPATH="/run/snmp-lab/client/$version"
 exec "snmp$operation" -m '' -On -t 2 -r 1 "$@"

@@ -2,6 +2,10 @@
 
 Panduan ini mencakup Docker Compose pada Windows 11. Status rilis saat verifikasi terakhir adalah **NO-GO**. Langkah produksi di bawah digunakan setelah penghambat rilis diselesaikan. [Laporan pengujian](TEST_REPORT.md)
 
+Untuk upgrade dari instalasi SNMPv3, lihat urutan migrasi, validasi perangkat, dan rollback. [Panduan migrasi protokol SNMP](SNMP_PROTOCOL_MIGRATION.md)
+
+Sebelum rollout, selesaikan pemeriksaan kredensial historis dan rencanakan rotasi kunci bersama DBA. CLI rotasi memakai dry-run sebagai default dan memerlukan `--apply` untuk penulisan. [Audit keamanan dan runbook rotasi](SECURITY_REPORT.md)
+
 ## Lab development
 
 Docker Desktop harus memakai Linux containers. Gunakan Compose v2.24.4 atau lebih baru agar overlay lab dapat menggabungkan port dan nama resource. Bun diperlukan untuk pengujian UDP langsung dari Windows dan untuk suite workspace. Utilitas Net-SNMP tersedia di container agen.
@@ -18,7 +22,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $labScript -Action Up
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $labScript -Action Smoke -VerifyWindowsEndpoint
 ```
 
-`Init` membuat file env lokal yang diabaikan Git dengan sandi lab dan kunci kriptografi acak. Simpan file env dan volume agar database, ID engine, serta kredensial terlokalisasi tetap konsisten saat lab dihidupkan kembali. Gunakan `-Project` dan `-EnvFile` secara konsisten bila membuat lab kedua. Host UDP `1161` harus tersedia. Web default memakai `http://127.0.0.1:13000/login`. PostgreSQL dan agen memiliki healthcheck. Untuk web, collector, dan poller, periksa halaman login, pesan Syslog uji, dan sampel SNMP setelah Compose menunjukkan status `Up`. [Rincian lab SNMPv3](../infrastructure/snmp-agent/README.md)
+`Init` membuat file env lokal yang diabaikan Git dengan sandi lab, community SNMPv2c, dan kunci kriptografi acak. Pada lab lama, `Init` menambahkan community yang belum ada sambil mempertahankan kredensial semula. Compose memasang community sebagai secret runtime khusus agen. Simpan file env dan volume agar database, ID engine, serta kredensial terlokalisasi tetap konsisten saat lab dihidupkan kembali. Gunakan `-Project` dan `-EnvFile` yang sama untuk setiap perintah. Host UDP `1161` harus tersedia. Web default memakai `http://127.0.0.1:13000/login`. Healthcheck agen menguji SNMPv2c dan SNMPv3. [Rincian lab SNMP](../infrastructure/snmp-agent/README.md)
 
 | Trafik | Endpoint lab |
 | --- | --- |
@@ -96,7 +100,7 @@ Gunakan sesi PowerShell khusus untuk pengujian di atas. Jalankan `bun run typech
 2. Gunakan `compose.yaml`. Container, jaringan, serta volume produksi mempunyai nama tetap. Verifikasi konteks Docker, server, dan volume sebelum menjalankan migrasi. Jalankan backup dengan format custom `pg_dump -Fc` dan uji `pg_restore --exit-on-error` ke database terisolasi. Simpan backup secara terenkripsi. [Prosedur backup dan restore PostgreSQL](../packages/database/operations/README.md#backup-dan-pemulihan)
 3. Buat pemilik migrasi dan login runtime terpisah untuk web, collector, serta poller. Terapkan grant setelah objek tersedia dan isi pasangan variabel `*_DB_USER` dan `*_DB_PASSWORD`. Tanpa pasangan tersebut, Compose memakai pengguna bootstrap. Pada upgrade database besar, uji waktu build indeks `0006` di hasil restore dan pertimbangkan build indeks concurrent yang dijelaskan di runbook. [Prosedur role dan migrasi](../packages/database/operations/README.md)
 4. Pertahankan web di bind lokal yang dapat dijangkau reverse proxy dan gunakan HTTPS untuk browser, agar cookie sesi `Secure` bekerja pada deployment produksi. Batasi sumber Syslog UDP di firewall atau jaringan manajemen dan akses keluar poller ke target yang disetujui. PostgreSQL produksi hanya tersedia pada jaringan Compose secara default. Biarkan profil agen development tidak aktif.
-5. Validasi Compose, bangun image, jalankan migrasi, dan periksa exit code sebelum memulai layanan. Sesuaikan nama host dan file env dengan inventaris deployment yang disetujui.
+5. Validasi Compose, bangun image, jalankan migrasi, dan periksa exit code sebelum memulai layanan. Pada upgrade protokol, terapkan `0007` dan `0008` serta grant runtime sebelum memperbarui web dan semua poller. Uji satu perangkat lama yang sudah disetujui sebelum mendaftarkan perangkat SNMPv2c. Sesuaikan nama host dan file env dengan inventaris deployment yang disetujui.
 
 ```powershell
 $prod = @('compose', '--env-file', '.env.prod', '-f', 'compose.yaml')
@@ -115,5 +119,13 @@ docker @prod logs --tail 50 migrate collector poller web
 ```
 
 Untuk deployment pertama tanpa akun, gunakan `bun --no-env-file apps/web/scripts/create-admin.ts` dari root workspace pada host administratif. Gunakan koneksi database yang disetujui dan `DATABASE_URL` dari pengelola rahasia. Image web standalone hanya berisi runtime hasil build. Gunakan input interaktif admin di terminal privat tanpa perekaman karena skrip dapat menggema input. Setelah rollout, verifikasi login melalui HTTPS, pengiriman log dari sumber yang diizinkan, serta satu poll SNMP dari perangkat yang sudah disetujui.
+
+### Akses SNMPv2c
+
+SNMPv2c mengirim community string tanpa enkripsi melalui jaringan. Konfigurasikan community dengan hak baca saja dan batasi tampilan MIB sesuai kebutuhan monitoring. Jalankan polling di VLAN manajemen terisolasi. Batasi ACL agen ke alamat sumber poller yang terlihat oleh perangkat. Izinkan UDP `161` atau port agen yang dikonfigurasi hanya dari poller ke perangkat yang disetujui. Jika diperlukan enkripsi transport SNMP, pilih SNMPv3 `authPriv` pada perangkat dan dashboard.
+
+Masukkan community melalui dashboard HTTPS dan konfirmasikan pengaturan read-only saat registrasi. Web dan poller menggunakan `SNMP_CREDENTIAL_KEY` untuk mengenkripsi dan mendekripsi community. Simpan kunci di pengelola rahasia dan berikan saat runtime. Jaga community dan kunci tetap di luar Git, log, serta argumen build Docker. Setelah migrasi `0007_snmp_protocol_version` dan `0008_device_credential_presence`, terapkan ulang grant runtime. Role web bisa mengetahui apakah kredensial tersimpan dan menulis penggantinya tanpa akses baca ke ciphertext.
+
+Buka detail perangkat dan pilih **Edit device** untuk mengubah pengaturan polling. Biarkan kolom sandi kosong untuk menyimpan pengaturan dengan kredensial saat ini. Jika versi diubah ketika polling aktif, masukkan kredensial yang sesuai dengan versi baru.
 
 Retensi default nonaktif. Gunakan `bun run db:retention --dry-run` dengan login maintenance dan kebijakan yang disetujui sebelum menjadwalkan perubahan. Uji rollback dengan image versi sebelumnya dan database hasil restore dalam lingkungan terisolasi. Kesesuaian skema dengan versi aplikasi lama perlu diverifikasi sebelum rollback produksi.

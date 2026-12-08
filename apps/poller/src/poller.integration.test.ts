@@ -49,9 +49,9 @@ async function setup(t: TestContext, beforePhase3?: (pool: Pool) => Promise<void
 
 async function addDevices(pool: Pool, count: number) {
   await pool.query(
-    `INSERT INTO devices(name, ip_address, snmp_enabled, snmp_username, snmp_security_level,
+    `INSERT INTO devices(name, ip_address, snmp_enabled, snmp_version, snmp_username, snmp_security_level,
       snmp_auth_protocol, snmp_auth_secret_encrypted)
-    SELECT 'router-' || n, ('192.0.2.' || n)::inet, true, 'monitor',
+    SELECT 'router-' || n, ('192.0.2.' || n)::inet, true, 'v3', 'monitor',
       'authNoPriv', 'sha256', $2 FROM generate_series(1, $1::int) n`,
     [count, encryptSecret("test-auth-secret", key)],
   );
@@ -108,35 +108,112 @@ async function saveNext(pool: Pool, outcome: PollOutcome) {
 }
 
 test(
-  "Phase 3 migrates existing schedule and interface history in place",
+  "migrations preserve legacy SNMPv3 credentials, interfaces, metrics and Syslog",
   integration,
   async (t) => {
+    const auth = encryptSecret("legacy-test-auth", key);
+    const privacy = encryptSecret("legacy-test-privacy", key);
     const { pool } = await setup(t, async (legacy) => {
+      await legacy.query(
+        `INSERT INTO devices(name, ip_address, snmp_enabled, last_poll_at, poll_interval_seconds,
+          snmp_username, snmp_security_level, snmp_auth_protocol, snmp_privacy_protocol,
+          snmp_auth_secret_encrypted, snmp_privacy_secret_encrypted)
+        VALUES ('legacy', '192.0.2.1', true, '2026-01-01T00:00:00Z', 30,
+          'monitor', 'authPriv', 'sha256', 'aes', $1, $2)`,
+        [auth, privacy],
+      );
       await legacy.query(`
-      INSERT INTO devices(name, ip_address, snmp_enabled, last_poll_at, poll_interval_seconds)
-      VALUES ('legacy', '192.0.2.1', true, '2026-01-01T00:00:00Z', 30);
       INSERT INTO interfaces(device_id, if_index, updated_at)
       SELECT id, 1, '2026-01-01T00:00:00Z' FROM devices;
       INSERT INTO poll_samples(device_id, interface_id, in_octets)
       SELECT device_id, id, 18446744073709551615 FROM interfaces;
+      INSERT INTO logs(device_id, source_ip, transport, message, raw_message)
+      SELECT id, ip_address, 'udp', 'legacy log', 'fixture' FROM devices;
     `);
     });
     const {
       rows: [record],
     } = await pool.query(`
       SELECT d.next_poll_at, d.snmp_authentication_status, d.snmp_host, d.snmp_port,
-        i.last_seen_at, i.fresh_until,
-      s.in_octets, s.in_counter_observed_at
+      d.snmp_version, d.snmp_community_encrypted, d.snmp_auth_secret_encrypted,
+      d.snmp_privacy_secret_encrypted, i.last_seen_at, i.fresh_until,
+      s.in_octets, s.in_counter_observed_at, l.message
     FROM devices d JOIN interfaces i ON i.device_id=d.id JOIN poll_samples s ON s.interface_id=i.id
+    JOIN logs l ON l.device_id=d.id
   `);
     assert.equal(record.next_poll_at.toISOString(), "2026-01-01T00:00:30.000Z");
     assert.equal(record.snmp_authentication_status, "unknown");
     assert.equal(record.snmp_host, null);
     assert.equal(record.snmp_port, 161);
+    assert.equal(record.snmp_version, "v3");
+    assert.equal(record.snmp_community_encrypted, null);
+    assert.equal(record.snmp_auth_secret_encrypted, auth);
+    assert.equal(record.snmp_privacy_secret_encrypted, privacy);
+    assert.equal(record.message, "legacy log");
     assert.equal(record.last_seen_at.toISOString(), "2026-01-01T00:00:00.000Z");
     assert.equal(record.fresh_until.toISOString(), "2026-01-01T00:01:00.000Z");
     assert.equal(record.in_octets, "18446744073709551615");
     assert.equal(record.in_counter_observed_at, null);
+  },
+);
+
+test(
+  "uses the v2c default and decrypts only the selected protocol without fallback",
+  integration,
+  async (t) => {
+    const { pool } = await setup(t);
+    await addDevices(pool, 1);
+    const community = " test-community ";
+    const ciphertext = encryptSecret(community, key);
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO devices(name, ip_address, snmp_enabled) VALUES ('missing', '192.0.2.3', true)`,
+      ),
+      { code: "23514" },
+    );
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO devices(name, ip_address, snmp_version) VALUES ('v1', '192.0.2.3', 'v1')`,
+      ),
+      { code: "23514" },
+    );
+    await pool.query(
+      `INSERT INTO devices(name, ip_address, snmp_enabled, snmp_community_encrypted)
+    VALUES ('community-router', '192.0.2.2', true, $1)`,
+      [ciphertext],
+    );
+    const versions: string[] = [];
+    const scheduler = new PollScheduler(pool, key, schedulerOptions, async (config) => {
+      versions.push(config.version ?? "missing");
+      if (config.host === "192.0.2.1") {
+        assert.equal(config.version, "v3");
+        assert.equal(config.authKey, "test-auth-secret");
+        throw new SnmpPollError("authentication", "reachable", "failed");
+      }
+      assert.equal(config.version, "v2c");
+      assert.equal(config.community, community);
+      return { ...sample(new Date()), authenticationStatus: "not_applicable" };
+    });
+    assert.equal(await scheduler.runCycle(new AbortController().signal), 2);
+    assert.deepEqual(versions.sort(), ["v2c", "v3"]);
+    const { rows } = await pool.query(`
+    SELECT snmp_version, snmp_authentication_status, snmp_auth_secret_encrypted IS NULL AS no_auth_secret,
+      snmp_community_encrypted FROM devices ORDER BY ip_address
+  `);
+    assert.deepEqual(rows, [
+      {
+        snmp_version: "v3",
+        snmp_authentication_status: "failed",
+        no_auth_secret: false,
+        snmp_community_encrypted: null,
+      },
+      {
+        snmp_version: "v2c",
+        snmp_authentication_status: "not_applicable",
+        no_auth_secret: true,
+        snmp_community_encrypted: ciphertext,
+      },
+    ]);
   },
 );
 
@@ -204,6 +281,29 @@ test(
     assert.equal(await savePoll(otherWorker, current, { data: sample(new Date()) }, retry), true);
     const { rows } = await pool.query("SELECT count(*)::int AS samples FROM poll_samples");
     assert.equal(rows[0].samples, 1);
+  },
+);
+
+test(
+  "device edits fence in-flight results while the active lease prevents overlap",
+  integration,
+  async (t) => {
+    const { pool, otherWorker } = await setup(t);
+    await addDevices(pool, 1);
+    const [previous] = await claimDevices(pool, 1, 30_000);
+    assert.ok(previous);
+    await pool.query(
+      "UPDATE devices SET snmp_port=1161, updated_at=updated_at + interval '1 second'",
+    );
+    assert.deepEqual(await claimDevices(otherWorker, 1, 30_000), []);
+    assert.equal(await savePoll(pool, previous, { data: sample(new Date()) }, retry), false);
+    await releasePolls(pool, [previous]);
+    const [updated] = await claimDevices(otherWorker, 1, 30_000);
+    assert.ok(updated);
+    assert.equal(updated.snmp_port, 1161);
+    assert.equal(await savePoll(otherWorker, updated, { data: sample(new Date()) }, retry), true);
+    const { rows } = await pool.query("SELECT count(*)::int AS samples FROM poll_samples");
+    assert.deepEqual(rows, [{ samples: 1 }]);
   },
 );
 

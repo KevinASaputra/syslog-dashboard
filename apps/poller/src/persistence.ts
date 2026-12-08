@@ -228,8 +228,9 @@ export async function savePoll(
       `SELECT status, last_poll_at::text, poll_interval_seconds, poll_failure_count
       FROM devices WHERE id=$1 AND snmp_enabled AND poll_lease_token=$2
         AND poll_lease_expires_at > clock_timestamp()
+        AND updated_at=$3::timestamptz
       FOR UPDATE`,
-      [device.id, device.poll_lease_token],
+      [device.id, device.poll_lease_token, device.settings_revision],
     );
     const previous = rows[0];
     if (!previous) {

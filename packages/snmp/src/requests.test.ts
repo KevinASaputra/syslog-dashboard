@@ -1,10 +1,48 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { type GetBulkCallback, ObjectType, type Varbind } from "net-snmp";
-import { walkSubtree } from "./requests.ts";
+import {
+  type GetBulkCallback,
+  ObjectType,
+  RequestFailedError,
+  ResponseInvalidCode,
+  ResponseInvalidError,
+  type Varbind,
+} from "net-snmp";
+import { requestFailure, walkSubtree } from "./requests.ts";
 
 const root = "1.3.6.1.2.1.2.2.1.1";
 const row: Varbind = { oid: `${root}.1`, type: ObjectType.Integer, value: 1 };
+
+test("community mismatch errors expose only the safe status and code", () => {
+  const community = randomUUID();
+  const raw = new ResponseInvalidError(
+    `Community '${community}' in response`,
+    ResponseInvalidCode.ECommunityNoMatch,
+  );
+  const error = requestFailure(raw, "v2c");
+  assert.equal(error.code, "response");
+  assert.equal(error.message, "response");
+  assert.equal(error.transportStatus, "unknown");
+  assert.equal(error.authenticationStatus, "not_applicable");
+  assert.equal(error.cause, undefined);
+  assert.ok(!String(error.stack).includes(community));
+  assert.ok(!JSON.stringify(error).includes(community));
+});
+
+test("a mismatched version is an unconfirmed response and an accepted PDU error proves reachability", () => {
+  const mismatch = requestFailure(
+    new ResponseInvalidError("wrong version", ResponseInvalidCode.EVersionNoMatch),
+    "v2c",
+  );
+  assert.equal(mismatch.transportStatus, "unknown");
+  assert.equal(mismatch.code, "response");
+  assert.equal(mismatch.authenticationStatus, "not_applicable");
+  const denied = requestFailure(new RequestFailedError("NoAccess", 6), "v2c");
+  assert.equal(denied.code, "response");
+  assert.equal(denied.transportStatus, "reachable");
+  assert.equal(denied.authenticationStatus, "not_applicable");
+});
 
 function pages(...responses: Varbind[][]) {
   return {

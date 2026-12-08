@@ -49,8 +49,8 @@ test("Phase 6 preserves cursor ordering, limits maintenance, and permits only sc
     SELECT 'live-session', id, now()+interval '1 day' FROM users WHERE username='phase6-fixture'`);
   await admin.query(`INSERT INTO sessions(token_hash,user_id,expires_at)
     SELECT 'expired-' || n,id,now()-interval '5 days' FROM users,generate_series(1,3) n`);
-  await web.query(`INSERT INTO devices(name,ip_address,snmp_enabled,snmp_auth_secret_encrypted)
-    VALUES ('phase6-fixture','192.0.2.45',true,'test-only')`);
+  await web.query(`INSERT INTO devices(name,ip_address,snmp_enabled,snmp_version,snmp_auth_secret_encrypted)
+    VALUES ('phase6-fixture','192.0.2.45',true,'v3','test-only')`);
   await admin.query(`INSERT INTO logs(id,received_at,source_ip,transport,hostname,severity,message,raw_message)
     SELECT ('00000000-0000-0000-0000-00000000000' || n)::uuid,
       timestamptz '2026-01-01 UTC' + ((n+1)/2) * interval '1 microsecond',
@@ -88,6 +88,22 @@ test("Phase 6 preserves cursor ordering, limits maintenance, and permits only sc
   await assert.rejects(web.query("SELECT snmp_auth_secret_encrypted FROM devices"), {
     code: "42501",
   });
+  await assert.rejects(web.query("SELECT snmp_community_encrypted FROM devices"), {
+    code: "42501",
+  });
+  const { rows: protocols } = await web.query("SELECT snmp_version FROM devices");
+  assert.deepEqual(protocols, [{ snmp_version: "v3" }]);
+  const { rows: credentialPresence } = await web.query(
+    "SELECT has_community, has_auth_secret, has_privacy_secret FROM device_credential_presence",
+  );
+  assert.deepEqual(credentialPresence, [
+    { has_community: false, has_auth_secret: true, has_privacy_secret: false },
+  ]);
+  assert.equal(
+    (await web.query("UPDATE devices SET snmp_port=1161 WHERE name='phase6-fixture'")).rowCount,
+    1,
+  );
+  await assert.rejects(poller.query("SELECT * FROM device_credential_presence"), { code: "42501" });
   await assert.rejects(web.query("DELETE FROM logs WHERE false"), { code: "42501" });
   await assert.rejects(collector.query("SELECT password_hash FROM users"), { code: "42501" });
   await assert.rejects(poller.query("SELECT token_hash FROM sessions"), { code: "42501" });

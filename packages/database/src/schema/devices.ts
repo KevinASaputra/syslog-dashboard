@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  pgView,
   text,
   timestamp,
   uniqueIndex,
@@ -38,6 +39,10 @@ export const devices = pgTable(
     snmpEnabled: boolean("snmp_enabled").notNull().default(false),
     snmpHost: varchar("snmp_host", { length: 253 }),
     snmpPort: integer("snmp_port").notNull().default(161),
+    snmpVersion: varchar("snmp_version", { length: 3, enum: ["v2c", "v3"] })
+      .notNull()
+      .default("v2c"),
+    snmpCommunityEncrypted: text("snmp_community_encrypted"),
     snmpUsername: varchar("snmp_username", { length: 150 }),
     snmpSecurityLevel: varchar("snmp_security_level", { length: 20 }),
     snmpAuthProtocol: varchar("snmp_auth_protocol", { length: 20 }),
@@ -71,6 +76,11 @@ export const devices = pgTable(
     uniqueIndex("devices_ip_address_unique").on(table.ipAddress),
     index("devices_device_type_idx").on(table.deviceType),
     check("devices_snmp_port_range", sql`${table.snmpPort} between 1 and 65535`),
+    check("devices_snmp_version_supported", sql`${table.snmpVersion} in ('v2c', 'v3')`),
+    check(
+      "devices_snmp_v2c_community_required",
+      sql`${table.snmpVersion} <> 'v2c' or not ${table.snmpEnabled} or nullif(btrim(${table.snmpCommunityEncrypted}), '') is not null`,
+    ),
     index("devices_snmp_next_poll_idx")
       .on(table.nextPollAt, table.id)
       .where(sql`${table.snmpEnabled}`),
@@ -79,3 +89,15 @@ export const devices = pgTable(
 
 export type Device = typeof devices.$inferSelect;
 export type NewDevice = typeof devices.$inferInsert;
+
+// The web role can check whether a secret exists without permission to read it.
+export const deviceCredentialPresence = pgView("device_credential_presence", {
+  id: uuid("id").notNull(),
+  hasCommunity: boolean("has_community").notNull(),
+  hasAuthSecret: boolean("has_auth_secret").notNull(),
+  hasPrivacySecret: boolean("has_privacy_secret").notNull(),
+}).as(sql`SELECT id,
+  nullif(btrim(snmp_community_encrypted), '') IS NOT NULL AS has_community,
+  nullif(btrim(snmp_auth_secret_encrypted), '') IS NOT NULL AS has_auth_secret,
+  nullif(btrim(snmp_privacy_secret_encrypted), '') IS NOT NULL AS has_privacy_secret
+  FROM "public"."devices"`);

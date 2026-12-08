@@ -8,6 +8,7 @@ coverage
 .env
 .env.*
 !.env.example
+.secrets/
 
 *.log
 
@@ -21,3 +22,5 @@ Thumbs.db
 !/docs/TEST_REPORT.md
 !/docs/DEPLOYMENT_GUIDE.md
 !/docs/TROUBLESHOOTING.md
+!/docs/SNMP_PROTOCOL_MIGRATION.md
+!/docs/SECURITY_REPORT.md

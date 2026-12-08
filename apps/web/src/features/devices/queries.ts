@@ -1,12 +1,15 @@
 import "server-only";
 import { getPool } from "@/lib/db";
 import { type Pagination, parsePagination } from "@/lib/pagination";
+import type { DeviceSettings, SnmpVersion } from "./settings";
 
 export interface DeviceRow {
   id: string;
   name: string;
   ip_address: string;
   device_type: string;
+  snmp_enabled: boolean;
+  snmp_version: SnmpVersion;
   status: string;
   last_poll_at: string | null;
   created_at: string;
@@ -28,8 +31,9 @@ export async function listDevices(params: URLSearchParams): Promise<Page<DeviceR
   const values = search ? [pattern] : [];
   const [count, rows] = await Promise.all([
     getPool().query(`SELECT count(*)::int AS total FROM devices ${filter}`, values),
-    getPool().query(
-      `SELECT id,name,ip_address,device_type,status,last_poll_at,created_at FROM devices ${filter} ORDER BY created_at DESC,id DESC LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    getPool().query<DeviceRow>(
+      `SELECT id,name,ip_address,device_type,status,snmp_enabled,snmp_version,last_poll_at,created_at
+      FROM devices ${filter} ORDER BY created_at DESC,id DESC LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, pageSize, (page - 1) * pageSize],
     ),
   ]);
@@ -47,7 +51,20 @@ interface DeviceDetails {
   model: string | null;
   sys_description: string | null;
   snmp_enabled: boolean;
+  snmp_version: DeviceRow["snmp_version"];
   last_poll_at: Date | null;
+}
+
+export async function getDeviceSettings(id: string): Promise<DeviceSettings | undefined> {
+  const { rows } = await getPool().query<DeviceSettings>(
+    `SELECT d.name, host(d.ip_address) AS ip_address, d.hostname, d.device_type, d.snmp_enabled,
+      d.snmp_host, d.snmp_port, d.snmp_version, d.poll_interval_seconds, d.snmp_username,
+      d.snmp_security_level, d.snmp_auth_protocol, d.snmp_privacy_protocol, d.updated_at::text AS revision,
+      p.has_community, p.has_auth_secret, p.has_privacy_secret
+    FROM devices d JOIN device_credential_presence p ON p.id=d.id WHERE d.id=$1`,
+    [id],
+  );
+  return rows[0];
 }
 
 interface InterfaceSample {
@@ -96,7 +113,7 @@ export async function getDeviceDetails(id: string) {
   const [devices, interfaces, system, events] = await Promise.all([
     pool.query<DeviceDetails>(
       `SELECT name, hostname, host(ip_address) AS ip_address, device_type, status, vendor,
-        model, sys_description, snmp_enabled, last_poll_at FROM devices WHERE id=$1`,
+        model, sys_description, snmp_enabled, snmp_version, last_poll_at FROM devices WHERE id=$1`,
       [id],
     ),
     pool.query<InterfaceSample>(

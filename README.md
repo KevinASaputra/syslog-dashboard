@@ -18,8 +18,8 @@ servers, and other network devices.
 ```text
 apps/web         Next.js dashboard
 apps/collector   UDP syslog collector
-apps/poller      SNMPv3 poller and monitoring history
-packages/snmp    SNMPv3 client and MIB decoding
+apps/poller      SNMP poller and monitoring history
+packages/snmp    SNMPv2c and SNMPv3 client and MIB decoding
 packages/database PostgreSQL schema and migrations
 infrastructure   Infrastructure documentation
 scripts          Development and testing scripts
@@ -85,7 +85,7 @@ credentials in URLs.
 
 The public landing page explains the platform. Sign in at `http://localhost:3000/login` to open the authenticated monitoring dashboard.
 
-For local SNMPv3 polling, allow the poller host to reach each device on UDP `161`, and allow that source address in the device's SNMP agent ACL. Use read-only credentials and prefer `authPriv`. Device credentials are encrypted before storage.
+For local SNMP polling, allow the poller host to reach each device on UDP `161`, and allow that source address in the device's SNMP agent ACL. Use read-only credentials. For SNMPv3, prefer `authPriv`. Device credentials are encrypted before storage.
 
 Syslog travels separately from each device to the collector on UDP `5514` by default.
 In Compose, set `SYSLOG_BIND_ADDRESS` to the collector host's LAN or tunnel IPv4 address
@@ -97,20 +97,37 @@ See the [Syslog collector guide](apps/collector/README.md) for queue limits, bat
 drop metrics, and the local load test.
 
 For a future VPS deployment, use a private WireGuard tunnel between the VPS and device network. Restrict SNMP UDP `161` and syslog UDP `5514` to private/tunnel addresses. Never expose SNMP to the public internet. WireGuard deployment is not currently implemented.
-## SNMPv3 monitoring
+## SNMP monitoring
 
-See the [Windows 11 SNMPv3 Docker lab](infrastructure/snmp-agent/README.md) for a local
-Net-SNMP agent, dashboard registration, and repeatable integration tests.
+See the [Windows 11 SNMP Docker lab](infrastructure/snmp-agent/README.md) for a local
+Net-SNMP agent, SNMPv2c and SNMPv3 dashboard registration, and repeatable integration tests.
 
-Compose applies database migrations before the poller and dashboard start. For host development
-against a separate PostgreSQL instance, run `bun run db:migrate` first. Register the device with
-read-only SNMPv3 credentials and its polling interval. The **Devices** detail page shows SNMP
+New devices default to SNMPv2c. When polling is enabled, configure a read-only community on
+the device, enter it in the dashboard, and confirm its read-only access. SNMPv2c sends the
+community string unencrypted. Isolate polling in a management VLAN, restrict the agent ACL to
+the poller's source IP, and allow UDP `161` (or the configured agent port) only between the
+poller and approved devices.
+Select SNMPv3 for an agent configured for `authPriv` or `authNoPriv`. Each device keeps its selected
+protocol throughout polling and retries. The **Devices** detail page shows SNMP
 reachability, CPU, RAM, disk usage, uptime, interface state, traffic totals, bandwidth, and recent
 system samples. PostgreSQL stores the samples and reachability changes.
 
+Keep `SNMP_CREDENTIAL_KEY` as a runtime secret shared by web and poller. The dashboard encrypts
+the community before saving it, and the poller decrypts it for each poll. Enter the community
+through the HTTPS dashboard. Keep it out of source files, logs, and Docker build arguments.
+
+Compose applies database migrations before the poller and dashboard start. For host development
+against a separate PostgreSQL instance, run `bun run db:migrate` first. Migration
+`0007_snmp_protocol_version` keeps existing devices on SNMPv3 with their current credentials.
+`0008_device_credential_presence` lets the edit form check which credentials are already stored
+without granting web access to the encrypted values.
+When using the separate runtime roles, apply `packages/database/operations/runtime-grants.sql`
+again after migrating, then roll out the dashboard and all poller workers before registering
+SNMPv2c devices.
+
 The SNMP view should allow the system group, IF-MIB/IF-MIB extensions, and HOST-RESOURCES-MIB
-for Linux, Windows Server, and other compatible agents. The Windows SNMP agent must support
-SNMPv3. For Cisco devices identified by `sysObjectID`, the poller also tries CISCO-PROCESS-MIB
+for Linux, Windows Server, and other compatible agents. Match the registered protocol to the
+device's configured agent. For Cisco devices identified by `sysObjectID`, the poller also tries CISCO-PROCESS-MIB
 and CISCO-MEMORY-POOL-MIB when the standard CPU or RAM metrics are unavailable. Storage
 coverage depends on the volumes exposed in `hrStorageTable`. An SNMP response can still
 produce a partial sample if a later request times out.
@@ -150,7 +167,8 @@ PostgreSQL records transport in `devices.snmp_transport_status`, authentication 
 `devices.snmp_authentication_status`, and metric availability in `devices.snmp_metric_status`.
 An explicit SNMPv3 security rejection is recorded as `failed`. If an agent silently drops the
 authentication exchange, its authentication status stays `unknown`. An authenticated device that
-omits optional MIBs may report `partial` on its regular cadence. Request failures trigger the
+omits optional MIBs may report `partial` on its regular cadence. SNMPv2c records authentication
+as `not_applicable`. Request failures trigger the
 configured retry delay and retain any samples already collected.
 
 A verified complete `ifIndex` walk marks missing interfaces with `interfaces.stale_at` and
@@ -201,23 +219,10 @@ stack for ordinary local HTTP sign-in. Keep request bodies out of proxy and appl
 
 ## SNMP encryption key rotation
 
-1. Schedule downtime for web and poller, including any other writer of device credentials.
-   Back up PostgreSQL and retain the matching old key in a separate restricted secret store.
-   Verify the restore procedure. Generate and stage a new key without deploying it.
-2. Rehearse against a restored backup. Use a reviewed, server-side maintenance script with
-   `decryptSecret` and `encryptSecret` from `@syslog/core/credentials`. In one PostgreSQL
-   transaction, lock `devices` against concurrent writes. For every non-null value in
-   `snmp_auth_secret_encrypted` and `snmp_privacy_secret_encrypted`, including disabled devices,
-   decrypt with the old key and encrypt with the new key. Verify that each new ciphertext
-   decrypts to the original value, preserving nulls. Use parameterized updates, record only
-   counts, and roll back the transaction on any failure.
-3. With web and poller still stopped, run the verified procedure in production. After the
-   transaction commits, update both services to the new key in the same rollout. Restart
-   both and verify polling for a known device and registration with an authorized account.
-4. If rollback is required after commit, stop writers again. Re-encrypt with the old key in a
-   reverse transaction or restore the matching backup after accounting for intervening writes.
-   Restore the old key in both services before restarting. Retain old keys while any retained
-   backup still depends on them.
+Use `bun run db:rotate-snmp-credentials` from an authorized administration host. It defaults
+to a dry run. The explicit `--apply` mode verifies existing ciphertext and re-encrypts all
+SNMP credential columns in a single transaction. Follow the backup, maintenance, cutover,
+and rollback procedure before applying it. [Credential rotation runbook](docs/SECURITY_REPORT.md#menjalankan-rotasi-kunci-snmp)
 
 ## Development commands
 

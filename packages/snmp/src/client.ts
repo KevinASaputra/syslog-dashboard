@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import * as snmp from "net-snmp";
 import {
   type CapacityMetric,
@@ -21,6 +20,7 @@ import {
   SnmpPollError,
   walkSubtree,
 } from "./requests.ts";
+import { createPollingSession, type SnmpDeviceConfig } from "./session.ts";
 import { indexedRows, objectId, textValue, unsignedValue } from "./varbinds.ts";
 
 export type { InterfaceMetric } from "./metrics.ts";
@@ -31,6 +31,7 @@ export {
   SnmpPollError,
   type TransportStatus,
 } from "./requests.ts";
+export type { SnmpDeviceConfig, SnmpV3DeviceConfig } from "./session.ts";
 
 const systemOids = {
   name: "1.3.6.1.2.1.1.5.0",
@@ -40,19 +41,6 @@ const systemOids = {
   hostUptime: "1.3.6.1.2.1.25.1.1.0",
   interfaceCount: "1.3.6.1.2.1.2.1.0",
 };
-const authProtocols = ["sha", "sha256", "sha384", "sha512"] as const;
-
-export interface SnmpDeviceConfig {
-  host: string;
-  port?: number;
-  username: string;
-  securityLevel: "authNoPriv" | "authPriv";
-  authProtocol: (typeof authProtocols)[number];
-  authKey: string;
-  privacyProtocol?: "aes";
-  privacyKey?: string;
-}
-
 export interface SnmpPollOptions {
   timeoutMs?: number;
   retries?: number;
@@ -80,33 +68,6 @@ export interface DevicePollResult {
   warnings: { code: PollFailure; oid?: string }[];
 }
 
-function createUser(config: SnmpDeviceConfig): snmp.User {
-  if (
-    !config.username ||
-    !config.authKey ||
-    !authProtocols.includes(config.authProtocol) ||
-    (config.securityLevel !== "authPriv" && config.securityLevel !== "authNoPriv")
-  )
-    throw new SnmpPollError("configuration");
-
-  const authentication = {
-    name: config.username,
-    authProtocol: snmp.AuthProtocols[config.authProtocol],
-    authKey: config.authKey,
-  };
-  if (config.securityLevel === "authNoPriv")
-    return { ...authentication, level: snmp.SecurityLevel.authNoPriv };
-
-  if (!config.privacyKey || (config.privacyProtocol && config.privacyProtocol !== "aes"))
-    throw new SnmpPollError("configuration");
-  return {
-    ...authentication,
-    level: snmp.SecurityLevel.authPriv,
-    privProtocol: snmp.PrivProtocols.aes,
-    privKey: config.privacyKey,
-  };
-}
-
 export async function pollDevice(
   config: SnmpDeviceConfig,
   options: number | SnmpPollOptions = {},
@@ -130,38 +91,18 @@ export async function pollDevice(
     pollTimeoutMs < 1 ||
     pollTimeoutMs > 2_147_483_647
   )
-    throw new SnmpPollError("configuration");
+    throw new SnmpPollError(
+      "configuration",
+      "unknown",
+      config.version === "v2c" ? "not_applicable" : "unknown",
+    );
 
   shutdown?.throwIfAborted();
-  const session = snmp.createV3Session(config.host, createUser(config), {
-    port: config.port ?? 161,
-    transport: isIP(config.host) === 6 ? "udp6" : "udp4",
-    timeout: timeoutMs,
+  const { session, version, hasAcceptedResponse } = createPollingSession(
+    config,
+    timeoutMs,
     retries,
-    backoff: 2,
-    backwardsGetNexts: false,
-    reportOidMismatchErrors: true,
-  });
-  let hasAuthenticatedResponse = false;
-  const handleResponse = session.onSimpleGetResponse;
-  session.onSimpleGetResponse = function (request, message) {
-    // net-snmp verifies a digest if present. Require the requested security flags on responses.
-    if (
-      !message.hasAuthentication() ||
-      message.msgSecurityParameters?.msgUserName !== config.username ||
-      (config.securityLevel === "authPriv" && !message.hasPrivacy())
-    ) {
-      request.responseCb(
-        new snmp.ResponseInvalidError(
-          "Unexpected SNMPv3 security level",
-          snmp.ResponseInvalidCode.EAuthFailure,
-        ),
-      );
-      return;
-    }
-    hasAuthenticatedResponse = true;
-    handleResponse.call(this, request, message);
-  };
+  );
   const warnings: DevicePollResult["warnings"] = [];
   const localAbort = new AbortController();
   const signal = shutdown ? AbortSignal.any([shutdown, localAbort.signal]) : localAbort.signal;
@@ -179,13 +120,14 @@ export async function pollDevice(
       session.get(Object.values(systemOids), finish),
     ).catch((error: unknown) => {
       shutdown?.throwIfAborted();
-      const failure = requestFailure(error);
-      if (hasAuthenticatedResponse && failure.code === "response") {
+      const failure = requestFailure(error, version);
+      if (hasAcceptedResponse() && failure.code === "response") {
         warnings.push({ code: failure.code });
         return { value: [], observedAt: new Date() };
       }
       // The pinned client sets this after an engine discovery report, before authentication.
       if (
+        version === "v3" &&
         failure.transportStatus === "unreachable" &&
         "msgSecurityParameters" in session &&
         session.msgSecurityParameters
@@ -197,7 +139,8 @@ export async function pollDevice(
     const values = new Map<string, snmp.Varbind>();
     const times = new Map<string, Date>();
     const completed = new Map<string, Date>();
-    const authentication = { status: "authenticated" as AuthenticationStatus };
+    let authentication: AuthenticationStatus =
+      version === "v3" ? "authenticated" : "not_applicable";
     const collect = async (roots: string[]) => {
       let next = 0;
       await Promise.all(
@@ -213,10 +156,10 @@ export async function pollDevice(
               if (result === "complete") completed.set(oid, new Date());
             } catch (error) {
               if (signal.aborted) return;
-              const failure = requestFailure(error);
+              const failure = requestFailure(error, version);
               warnings.push({ code: failure.code, oid });
               if (failure.authenticationStatus === "failed") {
-                authentication.status = "failed";
+                authentication = "failed";
                 localAbort.abort(failure);
               }
             }
@@ -302,6 +245,7 @@ export async function pollDevice(
     }
     const metricsAvailable = Boolean(
       Object.keys(metricObservedAt).length ||
+        interfaces.length ||
         cpuPercentValue !== null ||
         memory ||
         storage.disks.length,
@@ -326,7 +270,7 @@ export async function pollDevice(
       disks: storage.disks,
       interfaces,
       inventoryIndexes,
-      authenticationStatus: authentication.status,
+      authenticationStatus: authentication,
       metricStatus: allAvailable ? "available" : metricsAvailable ? "partial" : "unavailable",
       metricObservedAt,
       warnings,

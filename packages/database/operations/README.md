@@ -1,5 +1,7 @@
 # Operasi PostgreSQL Phase 6
 
+Untuk rotasi kunci kredensial SNMP, gunakan prosedur backup, verifikasi, dan rollback yang dijelaskan di runbook. [Rotasi kredensial SNMP](../../../docs/SECURITY_REPORT.md#menjalankan-rotasi-kunci-snmp)
+
 ## Migrasi indeks dan pagination
 
 Migrasi `0006_history_indexes` menambah tiga indeks B-tree. Indeks

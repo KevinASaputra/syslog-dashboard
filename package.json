@@ -47,12 +47,21 @@
     "db:generate": "bun --no-env-file scripts/dev-env.ts run --filter @syslog/database db:generate",
     "db:migrate": "bun --no-env-file scripts/dev-env.ts run --filter @syslog/database db:migrate",
     "db:retention": "bun --no-env-file packages/database/src/retention-cli.ts",
+    "db:rotate-snmp-credentials": "bun --no-env-file packages/database/src/rotation-cli.ts",
     "db:push": "bun --no-env-file scripts/dev-env.ts run --filter @syslog/database db:push",
     "db:studio": "bun --no-env-file scripts/dev-env.ts run --filter @syslog/database db:studio",
     "db:env": "bun --no-env-file scripts/dev-env.ts run --filter @syslog/database db:env",
     "db:check": "bun --no-env-file scripts/dev-env.ts run --filter @syslog/database db:check",
     "db:typecheck": "bun run --filter @syslog/database typecheck",
     "admin:create": "bun --no-env-file scripts/dev-env.ts apps/web/scripts/create-admin.ts"
+  },
+  "overrides": {
+    "baseline-browser-mapping": "2.11.0",
+    "esbuild": "0.25.12",
+    "nanoid": "3.3.18",
+    "postcss": "8.5.26",
+    "shell-quote": "1.12.0",
+    "source-map-js": "1.2.2"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",

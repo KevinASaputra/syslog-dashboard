@@ -35,7 +35,7 @@ export default async function DashboardPage() {
     {
       label: "Online",
       value: summary.up,
-      note: "SNMPv3 reachable",
+      note: "SNMP reachable",
       mark: "↗",
       color: "text-[#527345]",
       tone: "bg-[#e6eddf]",
@@ -69,7 +69,7 @@ export default async function DashboardPage() {
               Network overview
             </h1>
             <p className="mt-2 text-sm text-[#6e7268]">
-              Syslog events and SNMPv3 device health, together.
+              Syslog events and SNMP device health, together.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-full border border-[#d6ddcc] bg-[#e6eddf] px-4 py-2 text-xs text-[#527345]">

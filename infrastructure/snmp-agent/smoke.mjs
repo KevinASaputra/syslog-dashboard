@@ -12,22 +12,41 @@ const {
   SNMP_LAB_USERNAME: securityName,
   SNMP_LAB_AUTH_PASSPHRASE: auth,
   SNMP_LAB_PRIV_PASSPHRASE: priv,
+  SNMP_LAB_COMMUNITY: community,
 } = process.env;
 assert.equal(
   process.env.POSTGRES_DB,
   "phase4lab",
   "Smoke tests require the dedicated lab database.",
 );
-assert.ok(admin && adminPassword && securityName && auth && priv, "Missing lab environment.");
+assert.ok(
+  admin && adminPassword && securityName && auth && priv && community,
+  "Missing lab environment.",
+);
 
 const pool = createPgPool("snmp-lab", { max: 1 });
 const key = credentialKeyFromEnvironment();
-const good = { name: "SNMP Lab Agent", ipAddress: "192.0.2.161", authSecret: auth };
-const bad = {
-  name: "SNMP Lab Invalid Credentials",
-  ipAddress: "192.0.2.162",
-  authSecret: `invalid-${auth}`,
-};
+const fixtures = [
+  {
+    version: "v2c",
+    credentials: { community, readOnlyCommunity: "on" },
+    good: { name: "SNMPv2c Lab Agent", ipAddress: "192.0.2.163" },
+    bad: { name: "SNMPv2c Lab Invalid Community", ipAddress: "192.0.2.164" },
+  },
+  {
+    version: "v3",
+    credentials: {
+      authSecret: auth,
+      privacySecret: priv,
+      securityLevel: "authPriv",
+      authProtocol: "sha256",
+      privacyProtocol: "aes",
+      snmpUsername: securityName,
+    },
+    good: { name: "SNMP Lab Agent", ipAddress: "192.0.2.161" },
+    bad: { name: "SNMP Lab Invalid Credentials", ipAddress: "192.0.2.162" },
+  },
+];
 let cookie;
 
 function decodeAttribute(value = "") {
@@ -111,28 +130,26 @@ async function logIn() {
 
 async function findDevice(fixture) {
   const { rows } = await pool.query(
-    `SELECT id, name, snmp_host, snmp_port, snmp_auth_secret_encrypted, snmp_privacy_secret_encrypted
+    `SELECT id, name, snmp_host, snmp_port, snmp_version,
+      snmp_community_encrypted, snmp_auth_secret_encrypted, snmp_privacy_secret_encrypted
     FROM devices WHERE ip_address=$1::inet`,
     [fixture.ipAddress],
   );
   return rows[0];
 }
 
-async function registerDevice(fixture) {
+async function registerDevice(fixture, version, credentials) {
   let row = await findDevice(fixture);
   if (!row) {
-    const response = await submit("/dashboard/devices/new", "snmpUsername", {
+    const response = await submit("/dashboard/devices/new", "snmpVersion", {
       ...fixture,
       snmpEnabled: "on",
+      snmpVersion: version,
       snmpHost: "snmp-agent",
       snmpPort: "161",
       deviceType: "linux_server",
       pollIntervalSeconds: "15",
-      securityLevel: "authPriv",
-      authProtocol: "sha256",
-      privacyProtocol: "aes",
-      snmpUsername: securityName,
-      privacySecret: priv,
+      ...credentials,
     });
     assert.equal(response.status, 303, "Device registration should redirect");
     assert.equal(response.headers.get("location"), "/dashboard/devices");
@@ -145,10 +162,16 @@ async function registerDevice(fixture) {
   assert.equal(row.name, fixture.name);
   assert.equal(row.snmp_host, "snmp-agent");
   assert.equal(row.snmp_port, 161);
+  assert.equal(row.snmp_version, version);
   for (const [ciphertext, expected] of [
-    [row.snmp_auth_secret_encrypted, fixture.authSecret],
-    [row.snmp_privacy_secret_encrypted, priv],
+    [row.snmp_community_encrypted, credentials.community],
+    [row.snmp_auth_secret_encrypted, credentials.authSecret],
+    [row.snmp_privacy_secret_encrypted, credentials.privacySecret],
   ]) {
+    if (expected === undefined) {
+      assert.ok(ciphertext === null, "Unexpected credential for this protocol");
+      continue;
+    }
     assert.ok(
       ciphertext?.startsWith("v1.") && ciphertext !== expected,
       "Expected stored ciphertext",
@@ -163,7 +186,7 @@ async function waitFor(description, read, accept) {
   for (let attempt = 0; attempt < 75; attempt++) {
     const row = await read();
     if (row && accept(row)) {
-      console.log(`PASS ${description} ${JSON.stringify(row)}`);
+      console.log(`PASS ${description}`);
       return row;
     }
     await delay(1000);
@@ -189,20 +212,58 @@ async function pollState(fixture) {
   return rows[0];
 }
 
-const healthy = (row) =>
+async function checkBandwidth(id, version) {
+  const result = await waitFor(
+    `${version} persisted bandwidth from consecutive counter observations`,
+    async () => {
+      const { rows } = await pool.query(
+        `WITH pairs AS (
+          SELECT s.in_octets, s.out_octets, s.in_bytes_per_second, s.out_bytes_per_second,
+            lag(s.in_octets) OVER by_interface AS previous_in,
+            lag(s.out_octets) OVER by_interface AS previous_out,
+            extract(epoch FROM (s.in_counter_observed_at - lag(s.in_counter_observed_at) OVER by_interface)) AS in_seconds,
+            extract(epoch FROM (s.out_counter_observed_at - lag(s.out_counter_observed_at) OVER by_interface)) AS out_seconds
+          FROM poll_samples s JOIN interfaces i ON i.id=s.interface_id
+          WHERE s.device_id=$1 AND i.name='eth0' AND s.in_counter_bits=64 AND s.out_counter_bits=64
+          WINDOW by_interface AS (PARTITION BY s.interface_id ORDER BY s.sampled_at, s.id)
+        )
+        SELECT count(*)::int AS checked, bool_and(
+          abs(in_bytes_per_second - (in_octets - previous_in) / in_seconds) <= greatest(0.000001, abs(in_bytes_per_second) * 0.000000001)
+          AND abs(out_bytes_per_second - (out_octets - previous_out) / out_seconds) <= greatest(0.000001, abs(out_bytes_per_second) * 0.000000001)
+        ) AS matches FROM pairs
+        WHERE in_bytes_per_second IS NOT NULL AND out_bytes_per_second IS NOT NULL
+          AND in_seconds > 0 AND out_seconds > 0 AND previous_in IS NOT NULL AND previous_out IS NOT NULL`,
+        [id],
+      );
+      return rows[0];
+    },
+    (row) => row.checked > 0,
+  );
+  assert.equal(
+    result.matches,
+    true,
+    `${version} bandwidth disagrees with the stored counter observations`,
+  );
+  console.log(`PASS ${version} validated both rates for ${result.checked} stored samples`);
+}
+
+const healthy = (version) => (row) =>
   row.status === "up" &&
   row.hostname === "snmp-agent" &&
   row.sys_description === "Debian Net-SNMP Docker integration test agent" &&
   row.transport === "reachable" &&
-  row.authentication === "authenticated" &&
+  row.authentication === (version === "v3" ? "authenticated" : "not_applicable") &&
   row.system_sample &&
   row.counter64_sample;
 
-async function checkDashboard(id) {
+async function checkDashboard(id, fixture, version) {
   const page = await getPage(`/dashboard/devices/${id}`);
+  const label = version === "v2c" ? "SNMPv2c status" : "SNMPv3 status";
+  assert.ok(
+    page.includes(fixture.name) && page.includes(label),
+    "Dashboard missing device or protocol",
+  );
   for (const pattern of [
-    /SNMP Lab Agent/,
-    /SNMP status/,
     />Online</,
     /Debian Net-SNMP Docker integration test agent/,
     /Interfaces and traffic/,
@@ -210,45 +271,78 @@ async function checkDashboard(id) {
     /Uptime/i,
   ])
     assert.ok(pattern.test(page), `Dashboard missing ${pattern}`);
-  assert.ok(!page.includes(auth) && !page.includes(priv), "Dashboard exposed SNMP credentials");
-  console.log("PASS dashboard device status, system and interface metrics");
+  assert.ok(
+    ![auth, priv, community].some((secret) => page.includes(secret)),
+    "Dashboard exposed SNMP credentials",
+  );
+  console.log(`PASS ${version} dashboard device status, system and interface metrics`);
 }
 
 try {
   const migration = (
     await pool.query("SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations")
   ).rows[0];
-  assert.ok(migration.applied >= 6, "Phase 4 migration is required");
+  assert.ok(
+    migration.applied >= 9,
+    "Apply the current Drizzle migrations before running the lab smoke test",
+  );
   if (phase === "initial") {
     await logIn();
-    const id = await registerDevice(good);
-    await registerDevice(bad);
-    await waitFor(
-      "poller decrypted credentials and persisted system and Counter64 samples",
-      () => pollState(good),
-      healthy,
-    );
-    await waitFor(
-      "incorrect authentication passphrase rejected",
-      () => pollState(bad),
-      (row) =>
-        row.status === "down" &&
-        row.transport === "reachable" &&
-        ["unknown", "failed"].includes(row.authentication) &&
-        ["authentication", "request_timeout", "poll_timeout"].includes(row.failure) &&
-        !row.system_sample &&
-        !row.counter64_sample,
-    );
-    await checkDashboard(id);
+    for (const { version, credentials, good, bad } of fixtures) {
+      const id = await registerDevice(good, version, credentials);
+      const wrong =
+        version === "v2c"
+          ? { community: `invalid-${community}` }
+          : { authSecret: `invalid-${auth}` };
+      await registerDevice(bad, version, { ...credentials, ...wrong });
+      const rejected =
+        version === "v2c"
+          ? { transport: "unreachable", authentication: ["not_applicable"] }
+          : { transport: "reachable", authentication: ["unknown", "failed"] };
+      await Promise.all([
+        waitFor(
+          `${version} poller decrypted credentials and persisted system and Counter64 samples`,
+          () => pollState(good),
+          healthy(version),
+        ),
+        waitFor(
+          `${version} incorrect credential rejected`,
+          () => pollState(bad),
+          (row) =>
+            row.status === "down" &&
+            row.transport === rejected.transport &&
+            rejected.authentication.includes(row.authentication) &&
+            ["authentication", "request_timeout", "poll_timeout"].includes(row.failure) &&
+            !row.system_sample &&
+            !row.counter64_sample,
+        ),
+      ]);
+      await checkBandwidth(id, version);
+      await checkDashboard(id, good, version);
+    }
   } else if (phase === "down") {
-    await waitFor(
-      "agent unreachable after stop",
-      () => pollState(good),
-      (row) =>
-        row.status === "down" && row.transport === "unreachable" && row.metrics === "unavailable",
+    await Promise.all(
+      fixtures.map(({ version, good }) =>
+        waitFor(
+          `${version} agent unreachable after stop`,
+          () => pollState(good),
+          (row) =>
+            row.status === "down" &&
+            row.transport === "unreachable" &&
+            row.metrics === "unavailable",
+        ),
+      ),
     );
   } else if (phase === "recovered") {
-    await waitFor("poller recovered after agent recreation", () => pollState(good), healthy);
+    await Promise.all(
+      fixtures.map(({ version, good }) =>
+        waitFor(
+          `${version} poller recovered after agent recreation`,
+          () => pollState(good),
+          healthy(version),
+        ),
+      ),
+    );
   } else {
     throw new Error("Expected phase initial, down or recovered");
   }

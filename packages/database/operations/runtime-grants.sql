@@ -26,11 +26,19 @@ GRANT USAGE ON SCHEMA public TO syslog_web, syslog_collector, syslog_poller, sys
 GRANT SELECT (id, received_at, source_ip, hostname, severity, application, message)
 ON public.logs TO syslog_web;
 GRANT SELECT (id, name, hostname, sys_description, ip_address, device_type, vendor, model,
-  snmp_enabled, status, last_poll_at, last_log_at, created_at),
+  snmp_enabled, snmp_version, snmp_host, snmp_port, poll_interval_seconds, snmp_username,
+  snmp_security_level, snmp_auth_protocol, snmp_privacy_protocol, status, last_poll_at,
+  last_log_at, created_at, updated_at),
 INSERT (name, hostname, ip_address, device_type, snmp_enabled, snmp_username,
   snmp_security_level, snmp_auth_protocol, snmp_privacy_protocol, snmp_auth_secret_encrypted,
-  snmp_privacy_secret_encrypted, poll_interval_seconds, snmp_host, snmp_port)
+  snmp_privacy_secret_encrypted, poll_interval_seconds, snmp_host, snmp_port,
+  snmp_version, snmp_community_encrypted),
+UPDATE (name, hostname, ip_address, device_type, snmp_enabled, snmp_username,
+  snmp_security_level, snmp_auth_protocol, snmp_privacy_protocol, snmp_auth_secret_encrypted,
+  snmp_privacy_secret_encrypted, poll_interval_seconds, snmp_host, snmp_port, snmp_version,
+  snmp_community_encrypted, updated_at, next_poll_at, poll_failure_count, poll_failure_code)
 ON public.devices TO syslog_web;
+GRANT SELECT ON public.device_credential_presence TO syslog_web;
 GRANT SELECT (id, device_id, if_index, name, description, admin_up, oper_up)
 ON public.interfaces TO syslog_web;
 GRANT SELECT (id, device_id, interface_id, sampled_at, oper_status, in_octets, out_octets,
@@ -53,10 +61,11 @@ GRANT SELECT (id, device_id, received_at),
     structured_data)
 ON public.logs TO syslog_collector;
 
-GRANT SELECT (id, ip_address, snmp_enabled, snmp_host, snmp_port, snmp_username, snmp_security_level,
+GRANT SELECT (id, ip_address, snmp_enabled, snmp_host, snmp_port, snmp_version,
+    snmp_community_encrypted, snmp_username, snmp_security_level,
     snmp_auth_protocol, snmp_auth_secret_encrypted, snmp_privacy_protocol, snmp_privacy_secret_encrypted,
     status, next_poll_at, poll_lease_expires_at, poll_lease_token, last_poll_at, poll_interval_seconds,
-    poll_failure_count, snmp_metric_fresh_until, hostname, sys_description),
+    poll_failure_count, snmp_metric_fresh_until, hostname, sys_description, updated_at),
   UPDATE (poll_lease_token, poll_lease_expires_at, status, last_poll_at, hostname, sys_description,
     snmp_transport_status, snmp_authentication_status, snmp_metric_status, snmp_metric_fresh_until,
     poll_failure_code, poll_failure_count, next_poll_at)
