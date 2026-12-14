@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { PublicShell } from "@/components/layout/public-shell";
+import { SnmpSetupSlideshow } from "@/components/layout/snmp-setup-slideshow";
+import { Snmpv2Setup } from "@/components/layout/snmpv2-setup";
 import { Snmpv3Setup } from "@/components/layout/snmpv3-setup";
 import { Reveal } from "@/components/ui/reveal";
 
@@ -330,7 +332,7 @@ export default function Home() {
             <NetworkSketch />
           </Reveal>
         </section>
-        <Snmpv3Setup />
+        <SnmpSetupSlideshow v3={<Snmpv3Setup continued />} v2c={<Snmpv2Setup />} />
         <section
           id="platform"
           className="border-t border-[#deded3] bg-[#eeeee6] px-6 py-20 sm:px-10 lg:py-28"
