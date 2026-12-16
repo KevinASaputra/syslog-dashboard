@@ -18,4 +18,8 @@ COPY --chown=node:node apps ./apps
 COPY --chown=node:node packages ./packages
 RUN chown node:node /app /app/apps/web
 
+# Chrome DevTools cannot mount the container's source path on the host.
+RUN mkdir -p /app/apps/web/public/.well-known/appspecific \
+    && printf '{}\n' > /app/apps/web/public/.well-known/appspecific/com.chrome.devtools.json
+
 USER node

@@ -33,6 +33,6 @@ const config: SnmpSetupConfig = {
     "SNMPv2c does not encrypt community strings or polling traffic. Keep device management traffic on a restricted private network or secure tunnel, enforce read-only access, and allow only authorized poller IP addresses.",
 };
 
-export function Snmpv2Setup() {
-  return <SnmpSetupSection config={config} continued />;
+export function Snmpv2Setup({ embedded }: { embedded?: boolean }) {
+  return <SnmpSetupSection config={config} continued embedded={embedded} />;
 }

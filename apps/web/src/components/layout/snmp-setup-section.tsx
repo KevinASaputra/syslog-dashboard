@@ -31,15 +31,20 @@ export const allowPollerStep = {
 export function SnmpSetupSection({
   config,
   continued = false,
+  embedded = false,
 }: {
   config: SnmpSetupConfig;
   continued?: boolean;
+  embedded?: boolean;
 }) {
   const spacing = continued ? "pb-20 lg:pb-28" : "border-t border-[#deded3] py-20 lg:py-28";
   const highlightWrap = config.version === "SNMPv2c" ? "max-sm:whitespace-nowrap" : "";
 
   return (
-    <section id={config.id} className={`bg-[#f4f3ec] px-6 sm:px-10 ${spacing}`}>
+    <section
+      id={config.id}
+      className={embedded ? undefined : `bg-[#f4f3ec] px-6 sm:px-10 ${spacing}`}
+    >
       <div className="mx-auto max-w-7xl">
         <Reveal className="mb-10 grid gap-6 lg:grid-cols-[1fr_.65fr] lg:items-end">
           <div>

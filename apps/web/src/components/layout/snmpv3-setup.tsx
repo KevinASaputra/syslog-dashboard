@@ -33,6 +33,6 @@ const config: SnmpSetupConfig = {
     "SNMPv3 credentials are encrypted at rest. Keep device management traffic on a private network or restricted tunnel.",
 };
 
-export function Snmpv3Setup({ continued }: { continued?: boolean }) {
-  return <SnmpSetupSection config={config} continued={continued} />;
+export function Snmpv3Setup({ continued, embedded }: { continued?: boolean; embedded?: boolean }) {
+  return <SnmpSetupSection config={config} continued={continued} embedded={embedded} />;
 }

@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { SnmpSetupSlideshow } from "@/components/layout/snmp-setup-slideshow";
+import { Snmpv2Setup } from "@/components/layout/snmpv2-setup";
+import { Snmpv3Setup } from "@/components/layout/snmpv3-setup";
 import { Reveal } from "@/components/ui/reveal";
 import { getDashboardData } from "@/features/dashboard/queries";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -14,7 +17,24 @@ const severityNames = [
   "Debug",
 ];
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ snmp?: string | string[] }>;
+}) {
+  const { snmp } = await searchParams;
+  if (snmp === "v2c" || snmp === "v3") {
+    await requirePermission("devices:read");
+    return (
+      <SnmpSetupSlideshow
+        embedded
+        initialVersion={snmp === "v2c" ? "SNMPv2c" : "SNMPv3"}
+        v3={<Snmpv3Setup embedded />}
+        v2c={<Snmpv2Setup embedded />}
+      />
+    );
+  }
+
   await requirePermission("dashboard:read");
   let data = null;
   try {

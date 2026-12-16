@@ -25,6 +25,22 @@ test("renders only the default guide in the slideshow", () => {
   expect(markup).not.toContain('id="snmpv2-setup"');
 });
 
+test("renders SNMPv2c first when the dashboard opens the embedded guide", () => {
+  const markup = renderToStaticMarkup(
+    <SnmpSetupSlideshow
+      embedded
+      initialVersion="SNMPv2c"
+      v3={<Snmpv3Setup embedded />}
+      v2c={<Snmpv2Setup embedded />}
+    />,
+  );
+
+  expect(markup).toContain('id="snmpv2-setup"');
+  expect(markup).not.toContain('id="snmpv3-setup"');
+  expect(markup).toContain('href="/dashboard?snmp=v3"');
+  expect(markup).toContain('href="/dashboard?snmp=v2c"');
+});
+
 test("renders the SNMPv2c setup with its own SVG definitions and accessibility labels", () => {
   const markup = renderToStaticMarkup(
     <>

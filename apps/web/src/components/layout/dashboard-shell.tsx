@@ -3,6 +3,9 @@ import Link from "next/link";
 import { logout } from "@/features/auth/actions";
 import type { SessionUser } from "@/lib/auth/session";
 
+const navigationLinkClass =
+  "rounded-full px-4 py-2.5 text-sm text-[#64695f] transition duration-200 hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]";
+
 export function DashboardShell({
   user,
   children,
@@ -31,19 +34,17 @@ export function DashboardShell({
             {navigation
               .filter((item) => can(user.role, item.permission))
               .map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="rounded-full px-4 py-2.5 text-sm text-[#64695f] transition duration-200 hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]"
-                >
+                <Link key={item.href} href={item.href} className={navigationLinkClass}>
                   {item.label}
                 </Link>
               ))}
+            {can(user.role, "devices:read") ? (
+              <a href="/dashboard?snmp=v2c" className={navigationLinkClass}>
+                SNMPv2c Setup
+              </a>
+            ) : null}
             {user.role === "admin" ? (
-              <Link
-                href="/dashboard/users"
-                className="rounded-full px-4 py-2.5 text-sm text-[#64695f] transition duration-200 hover:bg-[#e9e9df] hover:text-[#20251e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#71875d]"
-              >
+              <Link href="/dashboard/users" className={navigationLinkClass}>
                 Users
               </Link>
             ) : null}
